@@ -1,0 +1,77 @@
+# Shortcut for Orca
+
+An [Orca](https://www.onorca.dev) plugin that brings [Shortcut](https://shortcut.com) stories into Orca's sidebar and ties them to workspaces and agents.
+
+Orca integrates Linear and Jira natively. Native Shortcut support is proposed in [stablyai/orca#16248](https://github.com/stablyai/orca/issues/16248) and [stablyai/orca#16249](https://github.com/stablyai/orca/pull/16249), and is the better long-term home: Orca's task board, reference links and `orca` CLI integrations are only available to core providers. This plugin covers the day-to-day loop without changes to Orca itself.
+
+## Features
+
+- **Story list:** opens on your active stories (a configurable Shortcut search query). The search box searches with Shortcut's query syntax (`is:started team:infra "token refresh"`) when you press Enter, and clearing it returns to your active stories. Stories are grouped into collapsible sections by epic. Each row shows its state in colour (blocked in red, waiting in amber, in progress in blue, done in green) and the story type as its icon.
+- **Story details:** state, labels, estimate and due date at a glance; owners, requester and epic; a task checklist with progress that you can tick off; the story's pull requests and branches with their status; and the description and comments in tabs. The story, its epic, and its pull requests and branches open in your browser or in Orca's built-in browser.
+- **Start a workspace from a story:** creates a worktree named `sc-<id>-<slug>` in the Orca project you pick, and optionally launches an agent (Claude Code, Codex, OpenCode or Gemini) with the story as context. The story text is fenced as untrusted data, as Orca does for Linear and Jira. Creation runs in the background; the panel reports when Orca finishes, and a story can't be started twice at once. A story that already has a workspace lists it with a button that switches Orca to it, instead of offering to start another. Workspaces are matched to a story by manual link, by `sc-<id>` in the branch name, and, when Shortcut's GitHub integration is on, by the pull requests and branches Shortcut attached to the story: a workspace whose linked pull request or branch is one of them shows as "Linked by PR #N". Every link has a ×; on a branch-name or pull-request match it removes that match for the story, and linking the workspace by hand restores it.
+- **Workspace link:** the story for the workspace you're in comes from a manual link if there is one; otherwise from `sc-<id>` in the branch name (or the legacy `ch<id>` as its own path segment, like `user/ch123/fix`), unless Shortcut no longer has that story; otherwise from `sc-<id>` in the title of the workspace's current pull request, when Shortcut confirms the story. Other stories named in that pull request's title show as extras ("+1"). Any other workspace can be linked by hand from a story; branch names with `sc-<id>` are also the convention Shortcut's GitHub and GitLab integrations use to link branches and pull requests.
+- **Story updates:** change the workflow state, assign the story to yourself, add or remove owners, change the requester, move the story to another open epic, edit the description (refused if someone changed it in Shortcut meanwhile), and post comments such as a PR link, then edit or delete your own (an edit is refused if the comment changed in Shortcut meanwhile).
+- **Status bar:** shows the focused workspace's story and its state, refreshed every five minutes, when you switch workspaces, and when you change the story from the panel. Pressing it opens that story in the Shortcut panel (through the `orca` CLI; without it, it prints the story's title and URL); a story with an unsaved edit or comment stays open until you save or cancel it.
+- **Commands:** "Shortcut: open the story of this workspace" and "Shortcut: my active stories".
+
+## Install
+
+The plugin lives in a private CARTO repository, so it installs from Git with your own GitHub access. It needs Orca 1.4.248 or later.
+
+1. Let Git on your machine read private CARTO repositories; Orca uses your Git credentials and never prompts for them. Either run `gh auth login` and then `gh auth setup-git`, or use an SSH key added to GitHub.
+2. Install from the `main` branch:
+
+   ```sh
+   orca plugin install CartoDB/orca-shortcut@main
+   ```
+
+   Orca stops with `approval_required` and lists the access the plugin asks for (see [Access](#access)). Run the `--approve` command it prints to install. `git_auth_failed` means Git can't read the repository yet; the error says what to set up.
+3. To get the latest commit on `main`, run `orca plugin update --all`. An update that asks for no new access keeps its approval; one that does asks again, and the installed version keeps running until you approve.
+
+To remove it: `orca plugin uninstall cartodb.shortcut-for-orca`.
+
+## Setup
+
+1. Create an API token in Shortcut → Settings → API Tokens.
+2. Open the Shortcut panel in the right sidebar and paste the token. Orca stores it in the plugin's encrypted secrets, which need an OS key store. Each person uses their own token.
+
+## Settings
+
+| Setting | Default | Purpose |
+| --- | --- | --- |
+| "My active stories" query | `owner:{me} !is:done !is:archived` | Search query for the default list; `{me}` is your mention name. |
+| Stories per list | 25 | Page size, 1 to 250. |
+| Open the workspace's story when you switch workspaces | On | While the panel shows the story list or a story it opened this way, switching to a workspace with a linked story opens it, and switching to one without goes back to the list. A story you opened yourself, or one with an unsaved edit or comment, stays open. |
+| Open links in | Your default browser | Where stories, epics, pull requests and branches open: your default browser or Orca's built-in browser, which keeps its own sign-ins. |
+| Instructions for a new-workspace agent | empty | What a launched agent is asked to do. Placeholders: `{id}` `{url}`. The story's title, description and comments always follow inside the untrusted-data block, so story text never reaches the instruction line. |
+
+## Access
+
+The plugin runs as an Orca trusted worker (a Node.js process with your user's permissions). It:
+
+- calls the Shortcut REST API v3 at `api.app.shortcut.com` with your token;
+- runs the `orca` CLI (`status` to find the command, `project list`, `worktree list`, `worktree create`, `tab create` to open links in Orca's built-in browser, and `plugin list` and `plugin open` to show its own panel) to find projects, create workspaces and launch agents in them, because Orca's plugin API has no call that creates a workspace. Orca's approval dialog lists the capabilities below, not these CLI calls;
+- runs your system's clipboard command (`pbcopy`, `wl-copy`, `xclip`, `xsel` or `clip`) when you copy a story link;
+- keeps manual story links in the plugin's own storage, keyed by branch name, so workspaces in different projects that share a branch name share the link. The focused-workspace context Orca gives plugins carries no workspace id, only the branch and display name.
+
+Capabilities requested: `secrets:own`, `settings:own`, `storage:own`, `workspace:read` (the focused workspace and the list of workspaces), and `workspace:write` (switching Orca to a story's workspace). It needs Orca 1.4.248 or later.
+
+Starting workspaces needs the `orca` command, found on `PATH` (`orca`, or `orca-ide` on Linux), in the macOS app bundle, or at the path in the `ORCA_CLI` environment variable. On Windows the plugin can't run it (the command is a `.cmd` script that Node can only run through a shell), so starting workspaces, matching workspaces through pull requests, opening links in Orca's built-in browser and opening the panel from the status bar are unavailable there. Browsing and updating stories works everywhere.
+
+## Development
+
+There is no build step; Orca transpiles the TypeScript when it loads.
+
+```sh
+orca plugin test . --json      # unit tests for the API client, context, worker and panel
+orca plugin check . --json     # renders the panel scenarios in src/panel.check.ts
+orca plugin dev watch . --check --json
+```
+
+`src/worker.ts` handles the panel's requests, `src/shortcut.ts` is the API client, `src/context.ts` builds workspace names and agent context, and `src/orca-cli.ts` wraps the `orca` CLI.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
+
+Shortcut and the Shortcut logo are trademarks of Shortcut, used here only to identify the service this plugin connects to. This plugin is not affiliated with or endorsed by Shortcut.
