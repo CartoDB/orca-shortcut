@@ -25,6 +25,12 @@ The plugin lives in a private CARTO repository, so it installs from Git with you
    orca plugin install CartoDB/orca-shortcut@main
    ```
 
+   With an SSH key on GitHub instead of `gh`:
+
+   ```sh
+   orca plugin install 'git@github.com:CartoDB/orca-shortcut.git#main'
+   ```
+
    Orca stops with `approval_required` and lists the access the plugin asks for (see [Access](#access)). Run the `--approve` command it prints to install. `git_auth_failed` means Git can't read the repository yet; the error says what to set up.
 3. To get the latest commit on `main`, run `orca plugin update --all`. An update that asks for no new access keeps its approval; one that does asks again, and the installed version keeps running until you approve.
 
