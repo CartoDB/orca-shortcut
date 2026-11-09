@@ -167,15 +167,15 @@ test('lists my stories, opens one, changes state and links the workspace', async
   assert.equal(view.find({ type: 'ListItem', text: 'Done' }), null)
   assert.ok(view.find({ type: 'Button', text: 'In Progress' }))
 
-  await view.press({ text: 'Link main work' })
+  await view.press({ text: 'Link this workspace' })
   assert.deepEqual(asked.find((a) => a.name === 'link')?.input, { branch: 'ada/main-work', displayName: 'main work', storyId: 123 })
-  assert.equal(view.find({ text: 'Link main work' }), null)
+  assert.equal(view.find({ text: 'Link this workspace' }), null)
   assert.ok(view.find({ text: 'Current' }))
   assert.ok(view.find({ label: 'Unlink main work' }))
   assert.equal(view.find({ text: 'Start workspace' }), null)
   assert.ok(view.find({ text: 'Start another' }))
   await view.press({ label: 'Unlink main work' })
-  assert.ok(view.find({ text: 'Link main work' }))
+  assert.ok(view.find({ text: 'Link this workspace' }))
 
   await view.press({ text: 'Start workspace' })
   assert.deepEqual(asked.find((a) => a.name === 'start')?.input, {
@@ -635,7 +635,7 @@ test('linking warns when it replaces the workspace link to another story', async
   const view = await mount(panel, { host })
   await view.emit('workspace.changed', { context: { branch: 'ada/main-work', displayName: 'main work', terminals: [] } })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ text: 'Link main work' }))
+  assert.ok(view.find({ text: 'Link this workspace' }))
   assert.ok(view.find({ text: /Linking replaces main work's link to sc-999\./ }))
   await view.unmount()
 })
@@ -658,7 +658,7 @@ test('a branch-name link is explained and can be unlinked', async () => {
   assert.ok(view.find({ text: 'Linked by branch name' }))
   assert.ok(view.find({ text: 'Current' }))
   assert.ok(view.find({ label: 'Unlink sc-123-fix' }))
-  assert.equal(view.find({ text: 'Link sc-123-fix' }), null)
+  assert.equal(view.find({ text: 'Link this workspace' }), null)
   await view.unmount()
 })
 

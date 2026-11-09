@@ -1258,29 +1258,31 @@ const startAnother = atom(false)
 
 function StartWorkspaceForm() {
   return (
-    <Stack gap="sm">
-      <Text muted size="xs">
-        A worktree with the story's ID in its branch, and an agent briefed on the story.
-      </Text>
-      {read(projects).length > 0 ? (
-        <Select
-          label="Orca project"
-          value={read(launchProject)}
-          options={read(projects).map((p) => ({ value: p.id, label: p.name }))}
-          onChange={(v) => {
-            set(launchProject, v)
-            projectPicked = true
-          }}
-        />
-      ) : (
-        <Text muted size="sm">{read(projectsError) ?? 'No Orca projects found.'}</Text>
-      )}
-      <Select label="Agent" value={read(launchAgent)} options={AGENTS} onChange={(v) => set(launchAgent, v)} />
-      <Switch label="Switch to it when ready" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
-      <Row>
+    <Stack gap="md">
+      <Stack gap="sm">
+        <Text muted size="xs">
+          A worktree with the story's ID in its branch, and an agent briefed on the story.
+        </Text>
+        {read(projects).length > 0 ? (
+          <Select
+            label="Orca project"
+            value={read(launchProject)}
+            options={read(projects).map((p) => ({ value: p.id, label: p.name }))}
+            onChange={(v) => {
+              set(launchProject, v)
+              projectPicked = true
+            }}
+          />
+        ) : (
+          <Text muted size="sm">{read(projectsError) ?? 'No Orca projects found.'}</Text>
+        )}
+        <Select label="Agent" value={read(launchAgent)} options={AGENTS} onChange={(v) => set(launchAgent, v)} />
+      </Stack>
+      <Row gap="md" align="center" justify="between" wrap>
         <Button icon="rocket" disabled={read(busy) || !read(launchProject)} onPress={startWorkspace}>
           Start workspace
         </Button>
+        <Switch label="Switch to it" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
       </Row>
     </Stack>
   )
@@ -1329,7 +1331,7 @@ function WorkspaceActions({ story, linked, creating }: { story: StoryDetail; lin
       <Row gap="xs" wrap>
         {canLink && ws ? (
           <Button size="xs" variant="ghost" icon="link" tooltip={`Link ${ws.displayName} to this story`} disabled={read(busy)} onPress={() => linkCurrent(story.id)}>
-            {`Link ${ws.displayName}`}
+            Link this workspace
           </Button>
         ) : null}
         {canStartAnother ? (
