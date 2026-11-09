@@ -1,5 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import { fakeShortcut, RAW_STORY } from './fixtures'
+import { fakeShortcut, ME, RAW_STORY } from './fixtures'
 import * as main from './worker'
 
 async function waitFor(check: () => boolean): Promise<void> {
@@ -215,11 +215,17 @@ test('a comment saved before a gateway error counts as posted', async () => {
   await worker.deactivate()
 })
 
-test('retrying a delete that already went through succeeds', async () => {
+test('a repeated comment that failed is not mistaken for the earlier one', async () => {
+  const earlier = { id: 5, author_id: ME.id, text: 'LGTM', created_at: new Date().toISOString() }
+  const { worker } = await setup({ shortcut: { failComment: 502, story: { ...RAW_STORY, comments: [...RAW_STORY.comments, earlier] } } })
+  await assert.rejects(worker.request('shortcut.comment', { id: 123, text: 'LGTM' }), (e: { code?: string }) => e.code === 'http_error')
+  await worker.deactivate()
+})
+
+test('a delete whose answer is lost but which went through counts as done', async () => {
   const { worker } = await setup({ shortcut: { loseDeleteAnswer: true } })
-  await assert.rejects(worker.request('shortcut.deleteComment', { id: 123, commentId: 1 }))
-  const retried = await worker.request('shortcut.deleteComment', { id: 123, commentId: 1 })
-  assert.deepEqual(retried.story?.comments, [])
+  const deleted = await worker.request('shortcut.deleteComment', { id: 123, commentId: 1 })
+  assert.deepEqual(deleted.story?.comments, [])
   await worker.deactivate()
 })
 
@@ -281,7 +287,7 @@ test('start workspace answers at once and reports the created worktree by event'
   assert.equal(flag('--name'), 'sc-123-fix-token-refresh')
   assert.equal(flag('--agent'), 'claude')
   assert.equal(flag('--comment'), 'Shortcut sc-123: https://app.shortcut.com/acme/story/123')
-  assert.ok(flag('--prompt').includes('--- BEGIN LINKED WORK ITEM CONTEXT '))
+  assert.ok(args.find((a) => a.startsWith('--prompt='))!.includes('--- BEGIN LINKED WORK ITEM CONTEXT '))
   assert.ok(args.includes('--activate'))
   assert.equal(host.data().storage.links, undefined)
   await worker.deactivate()
@@ -292,7 +298,7 @@ test('start workspace without an agent sends no prompt', async () => {
   await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'p', agent: null, activate: false })
   await waitFor(() => orcaCalls.some((a) => a[1] === 'create'))
   const args = orcaCalls.find((a) => a[1] === 'create')!
-  assert.ok(!args.includes('--agent') && !args.includes('--prompt') && !args.includes('--activate'))
+  assert.ok(!args.includes('--agent') && !args.some((a) => a.startsWith('--prompt')) && !args.includes('--activate'))
   await worker.deactivate()
 })
 
@@ -700,6 +706,42 @@ test('story view matching respects the repo and includes workspaces whose curren
     }
   })
   assert.deepEqual(unknownRepo.workspaces.map((w) => w.id), ['titled'])
+  await worker.deactivate()
+})
+
+test('a pull request from a base branch does not claim the workspaces on it', async () => {
+  const { worker, host } = await setup()
+  host.respond('workspace.list', {
+    workspaces: [
+      { id: 'develop', kind: 'worktree', name: 'develop', path: '/api/develop', branch: 'develop', hostId: null },
+      { id: 'main', kind: 'worktree', name: 'main', path: '/api/main', branch: 'main', hostId: null },
+      { id: 'feature', kind: 'worktree', name: 'feature', path: '/api/feature', branch: 'feature/x', hostId: null }
+    ],
+    truncated: false
+  })
+  main.setOrcaRunner(async (args) => {
+    if (args[1] === 'list') {
+      return {
+        worktrees: [
+          { path: '/api/develop', branch: 'refs/heads/develop', projectId: 'github:acme/api' },
+          { path: '/api/main', branch: 'refs/heads/main', projectId: 'github:acme/api' },
+          { path: '/api/feature', branch: 'refs/heads/feature/x', projectId: 'github:acme/api', baseRef: 'refs/remotes/origin/develop' }
+        ]
+      }
+    }
+    throw new Error(`unexpected ${args.join(' ')}`)
+  })
+  const { workspaces } = await worker.request('shortcut.storyWorkspaces', {
+    storyId: 123,
+    code: {
+      pullRequests: [
+        { url: 'https://github.com/acme/api/pull/50', number: 50, branch: 'develop', target: 'main' },
+        { url: 'https://github.com/acme/api/pull/51', number: 51, branch: 'main', target: 'main' }
+      ],
+      branches: []
+    }
+  })
+  assert.deepEqual(workspaces, [])
   await worker.deactivate()
 })
 

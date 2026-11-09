@@ -92,7 +92,7 @@ const busy = atom(false)
 const error = atom<string | null>(null)
 const notice = atom<string | null>(null)
 type MessageArea = 'top' | 'workspace' | 'tasks' | 'content' | 'details'
-const messageArea = atom<MessageArea>('top')
+const messagePlace = atom<{ area: MessageArea; story: number | null }>({ area: 'top', story: null })
 
 const NOTICE_MS = 4_000
 let noticeTimer: ReturnType<typeof setTimeout> | null = null
@@ -108,8 +108,15 @@ function say(text: string | null): void {
   }, NOTICE_MS)
 }
 
-function at(area: MessageArea): void {
-  set(messageArea, area)
+function at(area: MessageArea, story: number | null = read(detail)?.id ?? null): void {
+  set(messagePlace, { area, story })
+}
+
+function clearMessagesOf(other: number | null): void {
+  const owner = read(messagePlace).story
+  if (owner === null || owner === other) return
+  set(error, null)
+  say(null)
 }
 
 const workspace = atom<{ branch: string; displayName: string } | null>(null)
@@ -189,7 +196,7 @@ function ownedError(): { show(text: string): void; clear(): void } {
   return {
     show(text) {
       mine = text
-      at('top')
+      at('top', null)
       set(error, text)
     },
     clear() {
@@ -216,6 +223,7 @@ let pending = 0
 async function run(fn: () => Promise<void>, options: { keepMessages?: boolean } = {}): Promise<void> {
   pending += 1
   set(busy, true)
+  const place = read(messagePlace)
   if (!options.keepMessages) {
     set(error, null)
     say(null)
@@ -223,6 +231,7 @@ async function run(fn: () => Promise<void>, options: { keepMessages?: boolean } 
   try {
     await fn()
   } catch (e) {
+    set(messagePlace, place)
     set(error, errorText(e))
   } finally {
     pending -= 1
@@ -439,6 +448,7 @@ function disconnect(): Promise<void> {
 const openStoryFollowed = atom('shortcut.openStoryFollowed', false, { persist: 'plugin' })
 
 function presentStory(story: StoryDetail, followed: boolean): void {
+  clearMessagesOf(story.id)
   set(openStoryFollowed, followed)
   set(commentDraft, '')
   set(storyWorkspaces, null)
@@ -452,7 +462,10 @@ function presentStory(story: StoryDetail, followed: boolean): void {
 function openStory(id: number, options: { followed?: boolean } = {}): Promise<void> {
   if (!options.followed) at('top')
   const current = storyCalls.take()
-  if (!options.followed) userOpening += 1
+  if (!options.followed) {
+    followCalls.cancel()
+    userOpening += 1
+  }
   return run(async () => {
     let story: StoryDetail
     try {
@@ -499,7 +512,7 @@ async function fetchStoryWorkspaces(story: StoryDetail): Promise<void> {
   let found: { storyId: number; workspaces: LinkedWorkspace[]; error?: string }
   try {
     const code = {
-      pullRequests: story.pullRequests.map((pr) => ({ url: pr.url, number: pr.number, branch: pr.branch ?? '' })),
+      pullRequests: story.pullRequests.map((pr) => ({ url: pr.url, number: pr.number, branch: pr.branch ?? '', target: pr.target })),
       branches: story.branches.map((b) => ({ name: b.name, url: b.url }))
     }
     const answer = await request('shortcut.storyWorkspaces', { storyId, code })
@@ -545,6 +558,7 @@ function resetEdits(): void {
 
 function closeStory(): void {
   storyCalls.cancel()
+  clearMessagesOf(null)
   set(commentDraft, '')
   resetEdits()
   set(detail, null)
@@ -561,6 +575,7 @@ function refuseOpen(id: number): void {
 
 async function restoreStory(id: number, options: { followed?: boolean; external?: boolean } = {}): Promise<void> {
   const current = storyCalls.take()
+  if (!options.followed) followCalls.cancel()
   userOpening += 1
   let story: StoryDetail
   try {
@@ -796,11 +811,15 @@ function startWorkspace(): Promise<void> {
       story.id,
       setTimeout(() => {
         finishStart(story.id)
-        at('workspace')
+        at('workspace', startOwner(story.id))
         set(error, `Orca didn't report back on the workspace for sc-${story.id}. Check Orca's workspace list before starting it again.`)
       }, START_REPORT_TIMEOUT_MS)
     )
   })
+}
+
+function startOwner(storyId: number): number | null {
+  return read(detail)?.id === storyId ? storyId : null
 }
 
 const START_REPORT_TIMEOUT_MS = 2 * CREATE_TIMEOUT_MS + 2 * 60_000
@@ -848,13 +867,13 @@ export function setup(ctx: PanelContext): void {
       linksVersion += 1
       void loadStoryWorkspaces(started.storyId)
       const label = started.displayName ?? started.name
-      at('workspace')
+      at('workspace', startOwner(started.storyId))
       if (started.warning) set(error, started.warning)
       say(`Created workspace ${label}${started.branch ? ` on ${started.branch}` : ''}.`)
     }),
     plugin.on('shortcut.workspaceFailed', (failed) => {
       finishStart(failed.storyId)
-      at('workspace')
+      at('workspace', startOwner(failed.storyId))
       say(null)
       set(error, `Could not create ${failed.name}: ${errorText({ code: failed.errorCode, message: failed.errorDetail })}`)
     })
@@ -894,7 +913,10 @@ function Messages({ area }: { area?: MessageArea }) {
   const err = read(error)
   const info = read(notice)
   if (!err && !info) return null
-  if (area && read(detail) && read(messageArea) !== area) return null
+  const place = read(messagePlace)
+  const shown = read(detail)
+  if (place.story !== null && place.story !== shown?.id) return null
+  if (area && shown && place.area !== area) return null
   return (
     <Stack gap="xs">
       {err ? (

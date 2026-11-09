@@ -385,10 +385,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     } catch (error) {
       const recovered =
         landed?.on.includes(errorParts(error).errorCode) &&
-        (await c.getStory(id).then(
-          (story) => landed.check(story),
-          () => false
-        ))
+        (await c
+          .getStory(id)
+          .then((story) => landed.check(story))
+          .catch(() => false))
       if (!recovered) {
         invalidateStory(id)
         throw error
@@ -408,6 +408,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const body = text.trim()
     requireText(body)
     const since = Date.now()
+    const earlier = new Set(((await stories.get(id).catch(() => null))?.comments ?? []).map((comment) => comment.id))
     return written(
       id,
       (c) => c.addComment(id, body),
@@ -415,7 +416,9 @@ export default function activate(orca: OrcaWorkerApi): void {
         on: MAYBE_WRITTEN,
         check: async (story) => {
           const user = await me()
-          return story.comments.some((comment) => comment.authorId === user.id && comment.text === body && Date.parse(comment.createdAt) >= since - 60_000)
+          return story.comments.some(
+            (comment) => !earlier.has(comment.id) && comment.authorId === user.id && comment.text === body && Date.parse(comment.createdAt) >= since - 60_000
+          )
         }
       }
     )
@@ -443,7 +446,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   handle('shortcut.deleteComment', ({ id, commentId }) =>
     written(id, (c) => c.deleteComment(id, commentId), {
-      on: ['not_found'],
+      on: ['not_found', ...MAYBE_WRITTEN],
       check: (story) => !story.comments.some((comment) => comment.id === commentId)
     })
   )
@@ -530,13 +533,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     const prs = (code?.pullRequests ?? []).map((pr) => ({ ...pr, url: normalizePullRequestUrl(pr.url), repo: repoFromUrl(pr.url) }))
     const branches = (code?.branches ?? []).map((b) => ({ name: shortBranch(b.name), repo: repoFromUrl(b.url) }))
+    const isBase = (branch: string, repo: string | null) => known.some((other) => other.base === branch && sameRepo(other.repo, repo))
     for (const wt of known) {
       const byUrl = prs.find((pr) => wt.pullRequestUrls.includes(pr.url))
       if (byUrl) {
         byPath.set(wt.path, byUrl.number)
         continue
       }
-      const byHead = prs.find((pr) => pr.branch && shortBranch(pr.branch) === wt.branch && sameRepo(pr.repo, wt.repo))
+      const byHead = prs.find((pr) => {
+        const head = shortBranch(pr.branch)
+        return head === wt.branch && head !== '' && head !== shortBranch(pr.target) && sameRepo(pr.repo, wt.repo) && !isBase(head, wt.repo)
+      })
       if (byHead) {
         byPath.set(wt.path, byHead.number)
         continue

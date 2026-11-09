@@ -304,7 +304,7 @@ test('a failed member or epic list can be retried', async () => {
   await view.unmount()
 })
 
-function followHost(settingsValues: Record<string, unknown> = {}, storyGate?: Promise<void>) {
+function followHost(settingsValues: Record<string, unknown> = {}, storyGate?: Promise<void>, lookupGate?: Promise<void>) {
   const byBranch: Record<string, number> = { 'ws-a': 200, 'ws-b': 123 }
   return testHost({
     settings: settingsValues,
@@ -314,11 +314,15 @@ function followHost(settingsValues: Record<string, unknown> = {}, storyGate?: Pr
         if (id === 200) await storyGate
         return { ...STORY, id, name: `Story ${id}` }
       },
-      'shortcut.workspaceStory': ({ branch }) => {
+      'shortcut.workspaceStory': async ({ branch }) => {
+        if (branch === 'ws-a') await lookupGate
         if (branch === 'ws-broken') throw hostError('rate_limited', 'HTTP 429')
         return { story: byBranch[branch] ? { storyId: byBranch[branch], source: 'branch' } : null }
       },
       'shortcut.storyWorkspaces': () => ({ workspaces: [] }),
+      'shortcut.setState': () => {
+        throw hostError('forbidden', 'HTTP 403')
+      },
       'shortcut.members': () => ({ members: [] }),
       'shortcut.epics': () => ({ epics: [] })
     }
@@ -419,6 +423,33 @@ test('a failed epic change stays on screen after the list reloads', async () => 
   await view.select({ label: 'Epic' }, '78')
   await settle()
   assert.ok(view.find({ text: /role doesn't allow this action/ }), view.summary().join('; '))
+  await view.unmount()
+})
+
+test('a story you open while a switch is still looking up its story stays open', async () => {
+  let release!: () => void
+  const view = await mount(panel, { host: followHost({}, undefined, new Promise<void>((resolve) => (release = resolve))) })
+  await switchTo(view, 'ws-c')
+  const switching = switchTo(view, 'ws-a')
+  setTimeout(release, 30)
+  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await switching
+  await settle()
+  assert.ok(view.find({ text: 'Story 300' }), view.summary().join('; '))
+  await view.unmount()
+})
+
+test("a switch leaves the previous story's error behind", async () => {
+  const view = await mount(panel, { host: followHost() })
+  await switchTo(view, 'ws-c')
+  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await view.press({ type: 'Button', text: 'Ready' })
+  await view.press({ type: 'ListItem', text: 'In Progress' })
+  assert.ok(view.find({ text: /role doesn't allow this action/ }), view.summary().join('; '))
+  await switchTo(view, 'ws-b')
+  await settle()
+  assert.ok(view.find({ text: 'Story 123' }), view.summary().join('; '))
+  assert.equal(view.find({ text: /role doesn't allow this action/ }), null)
   await view.unmount()
 })
 

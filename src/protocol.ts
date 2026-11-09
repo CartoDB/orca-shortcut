@@ -46,7 +46,7 @@ export interface LinkedWorkspace {
 }
 
 export interface StoryCodeRefs {
-  pullRequests: { url: string; number: number; branch: string }[]
+  pullRequests: { url: string; number: number; branch: string; target?: string }[]
   branches: { name: string; url: string }[]
 }
 

@@ -77,7 +77,7 @@ export interface Call {
   body: unknown
 }
 
-export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY; found?: (typeof RAW_STORY)[]; loseCommentAnswer?: true | number; loseDeleteAnswer?: boolean } = {}) {
+export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY; found?: (typeof RAW_STORY)[]; loseCommentAnswer?: true | number; failComment?: number; loseDeleteAnswer?: boolean } = {}) {
   const calls: Call[] = []
   let story = { ...(options.story ?? RAW_STORY) }
   const json = (value: unknown, status = 200) =>
@@ -116,6 +116,7 @@ export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY
       return json([story])
     }
     if (path === `/stories/${story.id}/comments` && method === 'POST') {
+      if (options.failComment) return new Response('Bad gateway', { status: options.failComment })
       if (options.loseCommentAnswer) {
         const text = JSON.parse(String(init?.body)).text
         story = { ...story, comments: [...story.comments, { id: 9, author_id: ME.id, text, created_at: new Date().toISOString() }] }

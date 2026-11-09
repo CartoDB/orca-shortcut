@@ -125,6 +125,7 @@ export interface WorktreePullRequests {
   displayName: string
   repo: string | null
   projectId: string | null
+  base: string | null
   pullRequestUrls: string[]
   pullRequests: WorktreePullRequest[]
   currentPullRequest: WorktreePullRequest | null
@@ -155,6 +156,7 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
     branch?: string
     displayName?: string
     projectId?: string | null
+    baseRef?: string | null
     linkedPR?: number | null
     linkedItems?: {
       provider?: string
@@ -182,7 +184,7 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
         const number = typeof item.number === 'number' ? item.number : null
         const own =
           linkedPR !== null
-            ? number === linkedPR
+            ? number === linkedPR && !(repo && item.url && repoFromUrl(item.url)?.toLowerCase() !== repo.toLowerCase())
             : !item.taskSourceContext && !(item.origins ?? []).some((origin) => origin.kind === 'observed')
         if (!own) continue
         if (item.url) add(item.url, number, item.title ?? '')
@@ -202,6 +204,7 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
         displayName: w.displayName ?? '',
         repo,
         projectId: w.projectId ?? null,
+        base: w.baseRef ? w.baseRef.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, '') : null,
         pullRequestUrls: pullRequests.map((pr) => pr.url),
         pullRequests,
         currentPullRequest: current
@@ -246,7 +249,7 @@ export interface CreateWorktreeOptions {
 
 export function createWorktreeArgs(o: CreateWorktreeOptions): string[] {
   const args = ['worktree', 'create', '--project', o.projectId, '--name', o.name, '--no-parent', '--comment', o.comment]
-  if (o.agent) args.push('--agent', o.agent, '--prompt', o.prompt)
+  if (o.agent) args.push('--agent', o.agent, `--prompt=${o.prompt}`)
   if (o.activate) args.push('--activate')
   if (o.retryLaunch) args.push('--retry-launch', o.retryLaunch)
   return args

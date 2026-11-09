@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createWorktree, listWorktreePullRequests, orcaRunner } from './orca-cli'
+import { createWorktree, createWorktreeArgs, listWorktreePullRequests, orcaRunner } from './orca-cli'
 import { ShortcutError } from './shortcut'
 
 async function script(body: string): Promise<string> {
@@ -128,4 +128,24 @@ test("only a workspace's own pull requests count, not ones seen in its terminals
   }))
   assert.deepEqual(rows.map((r) => r.pullRequests.map((p) => p.number)), [[2], [], [5]])
   assert.deepEqual(rows.map((r) => r.currentPullRequest?.number ?? null), [2, null, 5])
+})
+
+test("a linked pull request number from another repository is not the workspace's", async () => {
+  const rows = await listWorktreePullRequests(async () => ({
+    worktrees: [
+      {
+        path: '/a',
+        branch: 'refs/heads/a',
+        projectId: 'github:acme/api',
+        linkedPR: 7,
+        linkedItems: [{ provider: 'github', type: 'pr', number: 7, url: 'https://github.com/other/web/pull/7', title: 'Other [sc-9]', origins: [{ kind: 'observed' }] }]
+      }
+    ]
+  }))
+  assert.deepEqual(rows[0].currentPullRequest, { url: 'https://github.com/acme/api/pull/7', number: 7, title: '' })
+})
+
+test('instructions that start with dashes stay the prompt value', () => {
+  const args = createWorktreeArgs({ ...BASE, prompt: '--- notes\nWork on it' })
+  assert.ok(args.includes('--prompt=--- notes\nWork on it'))
 })
