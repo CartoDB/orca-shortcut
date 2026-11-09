@@ -218,7 +218,16 @@ test('a comment saved before a gateway error counts as posted', async () => {
 test('a repeated comment that failed is not mistaken for the earlier one', async () => {
   const earlier = { id: 5, author_id: ME.id, text: 'LGTM', created_at: new Date().toISOString() }
   const { worker } = await setup({ shortcut: { failComment: 502, story: { ...RAW_STORY, comments: [...RAW_STORY.comments, earlier] } } })
+  await worker.request('shortcut.story', { id: 123 })
   await assert.rejects(worker.request('shortcut.comment', { id: 123, text: 'LGTM' }), (e: { code?: string }) => e.code === 'http_error')
+  await worker.deactivate()
+})
+
+test('a comment is posted without loading the story first', async () => {
+  const { worker, shortcut } = await setup()
+  await worker.request('shortcut.comment', { id: 123, text: 'LGTM' })
+  const post = shortcut.calls.findIndex((c) => c.method === 'POST')
+  assert.ok(post >= 0 && !shortcut.calls.slice(0, post).some((c) => c.path.includes('/stories/123')))
   await worker.deactivate()
 })
 
@@ -742,6 +751,47 @@ test('a pull request from a base branch does not claim the workspaces on it', as
     }
   })
   assert.deepEqual(workspaces, [])
+  await worker.deactivate()
+})
+
+test('a stacked pull request still finds the workspace it comes from', async () => {
+  const { worker, host } = await setup()
+  host.respond('workspace.list', {
+    workspaces: [
+      { id: 'a', kind: 'worktree', name: 'a', path: '/api/a', branch: 'feature/a', hostId: null },
+      { id: 'b', kind: 'worktree', name: 'b', path: '/api/b', branch: 'feature/b', hostId: null },
+      { id: 'r', kind: 'worktree', name: 'r', path: '/api/r', branch: 'release', hostId: null },
+      { id: 'x', kind: 'worktree', name: 'x', path: '/api/x', branch: 'feature/x', hostId: null },
+      { id: 'y', kind: 'worktree', name: 'y', path: '/api/y', branch: 'feature/y', hostId: null }
+    ],
+    truncated: false
+  })
+  const based = (path: string, branch: string, base: string) => ({ path, branch: `refs/heads/${branch}`, projectId: 'github:acme/api', baseRef: `refs/remotes/origin/${base}` })
+  main.setOrcaRunner(async (args) => {
+    if (args[1] === 'list') {
+      return {
+        worktrees: [
+          based('/api/a', 'feature/a', 'main'),
+          based('/api/b', 'feature/b', 'feature/a'),
+          based('/api/r', 'release', 'main'),
+          based('/api/x', 'feature/x', 'release'),
+          based('/api/y', 'feature/y', 'release')
+        ]
+      }
+    }
+    throw new Error(`unexpected ${args.join(' ')}`)
+  })
+  const { workspaces } = await worker.request('shortcut.storyWorkspaces', {
+    storyId: 123,
+    code: {
+      pullRequests: [
+        { url: 'https://github.com/acme/api/pull/60', number: 60, branch: 'feature/a', target: 'main' },
+        { url: 'https://github.com/acme/api/pull/61', number: 61, branch: 'release', target: 'main' }
+      ],
+      branches: []
+    }
+  })
+  assert.deepEqual(workspaces.map((w) => [w.id, w.pullRequest]), [['a', 60]])
   await worker.deactivate()
 })
 

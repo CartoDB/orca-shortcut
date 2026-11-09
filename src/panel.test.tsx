@@ -154,7 +154,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
   assert.ok(view.find({ text: 'No Shortcut story linked' }))
   assert.deepEqual(asked[0], { name: 'stories', input: { mode: 'mine' } })
 
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
   assert.ok(JSON.stringify(view.tree()).includes('Tokens expire **early**.'))
 
@@ -202,7 +202,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
   assert.deepEqual(asked.find((a) => a.name === 'comment')?.input, { id: 123, text: 'PR: https://github.com/acme/api/pull/1' })
 
   await view.press({ text: '‹ Back' })
-  assert.ok(view.find({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ }))
+  assert.ok(view.find({ type: 'ListItem', text: /^Fix token refresh/ }))
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.warnings, [])
   assert.deepEqual(view.refusals, [])
@@ -212,7 +212,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
 test('a comment saved without a fresh story clears the draft and reloads it', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked, { writesWithoutStory: true }) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.select({ label: 'Story content' }, 'comments')
   await view.type({ label: 'Add a comment' }, 'Once')
   await view.press({ text: 'Post comment' })
@@ -227,7 +227,7 @@ test('a comment saved without a fresh story clears the draft and reloads it', as
 test('edits the description, owners and requester in place', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
 
   await view.press({ label: 'Edit description' })
   await view.type({ type: 'Textarea', label: 'Description' }, ' Seen after 5 minutes.')
@@ -264,7 +264,7 @@ test('edits the description, owners and requester in place', async () => {
 test('a message appears next to the section whose action caused it, then fades', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.select({ label: 'Story content' }, 'comments')
   await view.type({ label: 'Add a comment' }, 'Hi')
   await view.press({ text: 'Post comment' })
@@ -292,7 +292,7 @@ test('a failed member or epic list can be retried', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await new Promise((resolve) => setTimeout(resolve, 10))
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   assert.ok(view.find({ text: "Couldn't load epics." }), view.summary().join('; '))
@@ -352,7 +352,7 @@ test('switching workspaces opens the new workspace story from the list or the pr
 test('switching to a workspace with a story replaces a story you opened yourself', async () => {
   const view = await mount(panel, { host: followHost() })
   await switchTo(view, 'ws-c')
-  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await view.press({ type: 'ListItem', text: /^Something else/ })
   await switchTo(view, 'ws-b')
   await settle()
   assert.ok(view.find({ text: 'Story 123' }), view.summary().join('; '))
@@ -371,7 +371,7 @@ test('following workspaces can be turned off', async () => {
 test('the story header opens and copies the story link', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.equal(view.find({ type: 'IconButton', label: 'Open story in Shortcut' }), null)
   await view.press({ label: 'Copy story link' })
   assert.deepEqual(asked.find((a) => a.name === 'copy')?.input, { text: 'https://app.shortcut.com/acme/story/123' })
@@ -411,14 +411,14 @@ test('a switch does not replace a story you start editing while the next one loa
 
 test('a reopened panel still shows a start the worker is running', async () => {
   const view = await mount(panel, { host: connectedHost([], { starting: [123] }) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(JSON.stringify(view.tree()).includes('Creating sc-123-fix-token-refresh'), view.summary().join('; '))
   await view.unmount()
 })
 
 test('a failed epic change stays on screen after the list reloads', async () => {
   const view = await mount(panel, { host: connectedHost([], { failEdit: 'forbidden' }) })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   await view.select({ label: 'Epic' }, '78')
   await settle()
@@ -432,7 +432,7 @@ test('a story you open while a switch is still looking up its story stays open',
   await switchTo(view, 'ws-c')
   const switching = switchTo(view, 'ws-a')
   setTimeout(release, 30)
-  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await view.press({ type: 'ListItem', text: /^Something else/ })
   await switching
   await settle()
   assert.ok(view.find({ text: 'Story 300' }), view.summary().join('; '))
@@ -442,7 +442,7 @@ test('a story you open while a switch is still looking up its story stays open',
 test("a switch leaves the previous story's error behind", async () => {
   const view = await mount(panel, { host: followHost() })
   await switchTo(view, 'ws-c')
-  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await view.press({ type: 'ListItem', text: /^Something else/ })
   await view.press({ type: 'Button', text: 'Ready' })
   await view.press({ type: 'ListItem', text: 'In Progress' })
   assert.ok(view.find({ text: /role doesn't allow this action/ }), view.summary().join('; '))
@@ -468,7 +468,7 @@ test('a failed workspace lookup during a switch keeps the story open', async () 
 test('switching to a workspace without a story keeps a story you opened yourself', async () => {
   const view = await mount(panel, { host: followHost() })
   await switchTo(view, 'ws-b')
-  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await view.press({ type: 'ListItem', text: /^Something else/ })
   await switchTo(view, 'ws-c')
   await settle()
   assert.ok(view.find({ text: 'Story 300' }), view.summary().join('; '))
@@ -489,7 +489,7 @@ test('reconnecting reloads the member list for the new workspace', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   await settle()
   const labels = () => JSON.stringify((view.find({ type: 'Select', label: 'Requester' }) as { props: unknown }).props)
@@ -499,7 +499,7 @@ test('reconnecting reloads the member list for the new workspace', async () => {
   org = 2
   await view.type({ label: 'API token' }, 'other-token')
   await view.press({ text: 'Connect' })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await settle()
   assert.ok(labels().includes('Member of org 2'), labels())
   await view.unmount()
@@ -529,7 +529,7 @@ test('your own comments can be edited and deleted; others cannot', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.select({ label: 'Story content' }, 'comments')
   assert.equal(view.findAll({ label: 'Edit comment' }).length, 1)
   assert.equal(view.findAll({ label: 'Delete comment' }).length, 1)
@@ -576,12 +576,12 @@ test('other stories cannot be opened while one is loading', async () => {
   })
   const view = await mount(panel, { host })
   setTimeout(() => {
-    const second = view.find({ type: 'ListItem', text: /^sc\-124\ Second\ story/ }) as { disabled?: boolean } | null
+    const second = view.find({ type: 'ListItem', text: /^Second story/ }) as { disabled?: boolean } | null
     secondDisabled = second?.disabled ?? null
     releaseFirst()
   }, 50)
   let secondDisabled: boolean | null = null
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.equal(secondDisabled, true)
   assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
   await view.unmount()
@@ -589,14 +589,14 @@ test('other stories cannot be opened while one is loading', async () => {
 
 test('hides Assign to me when you already own the story', async () => {
   const view = await mount(panel, { host: connectedHost([], { story: { ...STORY, ownerIds: ['u-2', 'u-me'] } }) })
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.equal(view.find({ text: 'Assign to me' }), null)
   await view.unmount()
 })
 
 test('shows Assign to me when you do not own the story', async () => {
   const view = await mount(panel, { host: connectedHost() })
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: 'Assign to me' }))
   await view.unmount()
 })
@@ -612,7 +612,7 @@ test('a story with a linked workspace offers to switch to it instead of starting
     })
   })
   await view.emit('workspace.changed', { context: { branch: 'refs/heads/ada/main-work', displayName: 'main work', terminals: [] } })
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.equal(view.find({ text: 'Start workspace' }), null)
   assert.equal(view.findAll({ text: 'Switch to it' }).length, 1)
   assert.ok(view.find({ text: 'Current' }))
@@ -634,7 +634,7 @@ test('linking warns when it replaces the workspace link to another story', async
   })
   const view = await mount(panel, { host })
   await view.emit('workspace.changed', { context: { branch: 'ada/main-work', displayName: 'main work', terminals: [] } })
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: 'Link main work' }))
   assert.ok(view.find({ text: /Linking replaces main work's link to sc-999\./ }))
   await view.unmount()
@@ -653,7 +653,7 @@ test('a branch-name link is explained and can be unlinked', async () => {
   })
   const view = await mount(panel, { host })
   await view.emit('workspace.changed', { context: { branch: 'ada/sc-123-fix', displayName: 'sc-123-fix', terminals: [] } })
-  await view.press({ type: 'ListItem', text: /^sc\-123\ Fix\ token\ refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: 'ada/sc-123-fix' }))
   assert.ok(view.find({ text: 'Linked by branch name' }))
   assert.ok(view.find({ text: 'Current' }))
@@ -677,7 +677,7 @@ test('groups stories by epic, alphabetically, with No epic last', async () => {
   const view = await mount(panel, { host })
   const sections = view.findAll({ type: 'Collapsible' }).map((c) => (c as { props?: { title?: string } }).props?.title ?? (c as { label?: string }).label)
   assert.deepEqual(sections, ['1 · Auth hardening', '2 · Security', '1 · No epic'])
-  assert.ok(view.find({ type: 'ListItem', text: /^sc\-4\ Audit\ log/ }))
+  assert.ok(view.find({ type: 'ListItem', text: /^Audit log/ }))
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })
@@ -758,7 +758,7 @@ test('shows tasks with progress, code status and tabbed comments, and ticks a ta
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   const tree = JSON.stringify(view.tree())
   assert.ok(view.summary().includes('Heading "sc-123 · 3 pts"'), view.summary().join('; '))
   assert.ok(view.find({ type: 'ListItem', text: /^sc-123/ }))
@@ -786,7 +786,7 @@ test('task labels drop Markdown syntax', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ label: 'Ship .coderabbit.yaml with care, see the spec' }))
   await view.unmount()
 })
@@ -801,7 +801,7 @@ test('long task lists show five tasks until expanded', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.equal(view.findAll({ type: 'Checkbox' }).length, 5)
   await view.press({ text: 'Show all 8 tasks' })
   assert.equal(view.findAll({ type: 'Checkbox' }).length, 8)
@@ -830,7 +830,7 @@ test('opens the story and its epic in the default browser', async () => {
   const host = linkHost('browser', asked)
   host.respond('shell.openExternal', { opened: true })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.press({ type: 'ListItem', text: /^sc-123/ })
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   await view.press({ label: 'Open epic in Shortcut' })
@@ -847,7 +847,7 @@ test("opens links in Orca's built-in browser when set to", async () => {
   const asked: { name: string; input: unknown }[] = []
   const host = linkHost('orca', asked)
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.press({ type: 'ListItem', text: /^sc-123/ })
   assert.deepEqual(asked, [{ name: 'orca', input: { url: 'https://app.shortcut.com/acme/story/123' } }])
   assert.deepEqual(host.callsOf('shell.openExternal'), [])
@@ -859,7 +859,7 @@ test('a workspace found through a pull request says so and can be unlinked', asy
   const view = await mount(panel, {
     host: connectedHost(asked, { workspaces: [{ id: 'w1', displayName: 'app studio b2', branch: 'feature/app-studio-b2', source: 'pr', pullRequest: 28680 } as never] })
   })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: 'Linked by PR #28680' }))
   assert.ok(view.find({ text: 'Switch to it' }))
   await view.press({ label: 'Unlink app studio b2' })
@@ -885,7 +885,7 @@ test('the refresh button reloads the open story and its workspaces', async () =>
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   state = { stateId: 502, stateName: 'In Progress', stateType: 'started' as never }
   await view.press({ label: 'Refresh story' })
   assert.equal(storyCalls, 2)
@@ -903,7 +903,7 @@ test('a failed workspace check is shown, not mistaken for no workspace', async (
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: /Couldn't check which workspaces belong to this story/ }))
   await view.unmount()
 })
@@ -919,7 +919,7 @@ test('huge stories stay within render limits', async () => {
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
   assert.ok(view.find({ text: /open the story in Shortcut to read all of it/ }))
   assert.equal(view.findAll({ type: 'Checkbox' }).length, 1)
@@ -939,7 +939,7 @@ test('opening a story from the status bar keeps an unsent comment and says so', 
     }
   })
   const view = await mount(panel, { host })
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.select({ label: 'Story content' }, 'comments')
   await view.type({ label: 'Add a comment' }, 'draft for 123')
   await storage.set('shortcut.openStoryId', 999)

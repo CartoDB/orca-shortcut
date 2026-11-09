@@ -4,12 +4,14 @@ export interface TtlCache<T> {
   clear(): void
 }
 
+type Entry<T> = { at: number; value: Promise<T>; settled?: T }
+
 export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
-  let entry: { at: number; value: Promise<T>; settled?: T } | null = null
+  let entry: Entry<T> | null = null
   return {
     get(maxAgeMs = ms) {
       if (!entry || Date.now() - entry.at > Math.min(ms, maxAgeMs)) {
-        const next: { at: number; value: Promise<T>; settled?: T } = { at: Date.now(), value: load() }
+        const next: Entry<T> = { at: Date.now(), value: load() }
         next.value.then(
           (value) => {
             next.settled = value
@@ -33,6 +35,7 @@ export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
 
 export interface TtlMap<K, V> {
   get(key: K, maxAgeMs?: number): Promise<V>
+  peek(key: K): V | undefined
   delete(key: K): void
   clear(): void
 }
@@ -50,6 +53,9 @@ export function ttlMap<K, V>(ms: number, load: (key: K) => Promise<V>, maxEntrie
       }
       entries.set(key, cache)
       return cache.get(maxAgeMs)
+    },
+    peek(key) {
+      return entries.get(key)?.peek()
     },
     delete(key) {
       entries.delete(key)

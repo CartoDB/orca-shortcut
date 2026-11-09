@@ -117,6 +117,13 @@ test('a non-Orca command named orca is skipped for the next candidate', async ()
   assert.deepEqual(await orcaRunner([notJson, orca])(['project', 'list']), { from: 'orca-ide' })
 })
 
+test('a candidate that hangs is skipped for the next one', async () => {
+  const hanging = await script('exec sleep 5')
+  const orca = await script(`echo '{"ok":true,"result":{"from":"orca"}}'`)
+  assert.deepEqual(await orcaRunner([hanging, orca], 300)(['project', 'list']), { from: 'orca' })
+  await assert.rejects(orcaRunner([hanging], 300)(['project', 'list']), (e: { code?: string }) => e.code === 'timeout')
+})
+
 test("only a workspace's own pull requests count, not ones seen in its terminals or attached as tasks", async () => {
   const pr = (number: number, extra: Record<string, unknown> = {}) => ({ provider: 'github', type: 'pr', number, title: `PR ${number} [sc-${number}]`, ...extra })
   const rows = await listWorktreePullRequests(async () => ({

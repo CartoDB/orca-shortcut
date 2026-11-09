@@ -72,26 +72,29 @@ async function runOnce(cli: string, args: string[], timeoutMs: number): Promise<
   return data.result
 }
 
-async function findOrca(candidates: readonly string[]): Promise<string> {
+async function findOrca(candidates: readonly string[], probeMs: number): Promise<string> {
   let notOrca: NotOrcaError | null = null
+  let timedOut: ShortcutError | null = null
   for (const cli of candidates) {
     try {
-      await runOnce(cli, PROBE_ARGS, 10_000)
+      await runOnce(cli, PROBE_ARGS, probeMs)
       return cli
     } catch (error) {
       if (error instanceof ShortcutError && error.code === 'orca_cli') return cli
-      if (error instanceof NotOrcaError) notOrca = error
+      if (error instanceof ShortcutError && error.code === 'timeout') timedOut ??= error
+      else if (error instanceof NotOrcaError) notOrca = error
       else if (!isMissing(error)) throw error
     }
   }
+  if (timedOut) throw timedOut
   if (notOrca) throw new ShortcutError('orca_cli', `${notOrca.message}. Set ORCA_CLI to the Orca command's path if it lives elsewhere.`)
   throw new ShortcutError('orca_cli_missing', 'The orca command was not found. Set ORCA_CLI to its path.')
 }
 
-export const orcaRunner = (candidates: readonly string[]): OrcaRunner => {
+export const orcaRunner = (candidates: readonly string[], probeMs = 10_000): OrcaRunner => {
   let found: Promise<string> | null = null
   return async (args, timeoutMs = 10_000) => {
-    const lookup = (found ??= findOrca(candidates))
+    const lookup = (found ??= findOrca(candidates, probeMs))
     lookup.catch(() => {
       if (found === lookup) found = null
     })
@@ -126,7 +129,6 @@ export interface WorktreePullRequests {
   repo: string | null
   projectId: string | null
   base: string | null
-  pullRequestUrls: string[]
   pullRequests: WorktreePullRequest[]
   currentPullRequest: WorktreePullRequest | null
 }
@@ -184,7 +186,7 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
         const number = typeof item.number === 'number' ? item.number : null
         const own =
           linkedPR !== null
-            ? number === linkedPR && !(repo && item.url && repoFromUrl(item.url)?.toLowerCase() !== repo.toLowerCase())
+            ? number === linkedPR && !(repo && item.url && repoFromUrl(item.url) !== repo)
             : !item.taskSourceContext && !(item.origins ?? []).some((origin) => origin.kind === 'observed')
         if (!own) continue
         if (item.url) add(item.url, number, item.title ?? '')
@@ -205,7 +207,6 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
         repo,
         projectId: w.projectId ?? null,
         base: w.baseRef ? w.baseRef.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, '') : null,
-        pullRequestUrls: pullRequests.map((pr) => pr.url),
         pullRequests,
         currentPullRequest: current
       }

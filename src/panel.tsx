@@ -34,6 +34,7 @@ import {
   Text,
   update,
   Textarea,
+  type Atom,
   type OrcaNode,
   type PanelContext,
   type PluginRequestInput
@@ -196,8 +197,7 @@ function ownedError(): { show(text: string): void; clear(): void } {
   return {
     show(text) {
       mine = text
-      at('top', null)
-      set(error, text)
+      fail(text, 'top', null)
     },
     clear() {
       if (mine !== null && read(error) === mine) set(error, null)
@@ -208,6 +208,11 @@ function ownedError(): { show(text: string): void; clear(): void } {
 
 function showError(e: unknown): void {
   set(error, errorText(e))
+}
+
+function fail(text: string, area: MessageArea, story: number | null = read(detail)?.id ?? null): void {
+  at(area, story)
+  set(error, text)
 }
 
 function errorText(e: unknown): string {
@@ -232,7 +237,7 @@ async function run(fn: () => Promise<void>, options: { keepMessages?: boolean } 
     await fn()
   } catch (e) {
     set(messagePlace, place)
-    set(error, errorText(e))
+    showError(e)
   } finally {
     pending -= 1
     set(busy, pending > 0)
@@ -250,8 +255,7 @@ function showStory(story: StoryDetail): void {
   const edit = read(commentEdit)
   if (edit?.storyId === story.id && !story.comments.some((c) => c.id === edit.commentId)) {
     set(commentEdit, null)
-    at('content')
-    set(error, 'The comment you were editing was deleted in Shortcut.')
+    fail('The comment you were editing was deleted in Shortcut.', 'content')
   }
   if (read(commentDeleting) !== null && !story.comments.some((c) => c.id === read(commentDeleting))) set(commentDeleting, null)
 }
@@ -324,13 +328,15 @@ async function loadWorkspaceStory(): Promise<{ story: WorkspaceStory | null } | 
 
 const followWorkspace = atom(true)
 
-async function loadFollowWorkspace(): Promise<void> {
+async function loadSetting<T>(target: Atom<T>, key: string, parse: (value: unknown) => T, fallback: T): Promise<void> {
   try {
-    set(followWorkspace, (await settings.get('followWorkspace')) !== false)
+    set(target, parse(await settings.get(key)))
   } catch {
-    set(followWorkspace, true)
+    set(target, fallback)
   }
 }
+
+const loadFollowWorkspace = () => loadSetting(followWorkspace, 'followWorkspace', (value) => value !== false, true)
 
 const followCalls = latest()
 let workspaceSeen = false
@@ -568,8 +574,7 @@ function closeStory(): void {
 function refuseOpen(id: number): void {
   const shown = read(detail)
   if (!shown) return
-  at('top')
-  set(error, `Save or cancel your edit on sc-${shown.id}, then open sc-${id} again.`)
+  fail(`Save or cancel your edit on sc-${shown.id}, then open sc-${id} again.`, 'top')
   set(openStoryId, shown.id)
 }
 
@@ -672,8 +677,8 @@ function loadPickers(): void {
   }
 }
 
-function PickerStatus({ kind, loaded }: { kind: 'members' | 'epics'; loaded: boolean }) {
-  if (loaded) return null
+function PickerStatus({ kind }: { kind: 'members' | 'epics' }) {
+  if ((kind === 'members' ? read(members) : read(openEpics)) !== null) return null
   const failed = read(pickerErrors)[kind]
   if (!failed) return <Text muted size="xs">{`Loading ${kind}…`}</Text>
   return (
@@ -699,18 +704,26 @@ function startDescriptionEdit(story: StoryDetail): void {
   set(descriptionDraft, { storyId: story.id, base: story.description, text: story.description })
 }
 
-function saveDescription(): Promise<void> {
+function saveDraft<D>(draftAtom: Atom<D | null>, unchanged: (draft: D) => boolean, write: (draft: D) => Promise<unknown>): Promise<void> {
   at('content')
-  const draft = read(descriptionDraft)
+  const draft = read(draftAtom)
   if (!draft) return Promise.resolve()
-  if (draft.text === draft.base) {
-    set(descriptionDraft, null)
+  if (unchanged(draft)) {
+    set(draftAtom, null)
     return Promise.resolve()
   }
   return run(async () => {
-    await writeStory('shortcut.editStory', { id: draft.storyId, description: { from: draft.base, to: draft.text } }, 'Description saved.')
-    set(descriptionDraft, null)
+    await write(draft)
+    set(draftAtom, null)
   })
+}
+
+function saveDescription(): Promise<void> {
+  return saveDraft(
+    descriptionDraft,
+    (draft) => draft.text === draft.base,
+    (draft) => writeStory('shortcut.editStory', { id: draft.storyId, description: { from: draft.base, to: draft.text } }, 'Description saved.')
+  )
 }
 
 function assignToMe(): Promise<void> {
@@ -734,17 +747,11 @@ function postComment(): Promise<void> {
 }
 
 function saveComment(): Promise<void> {
-  at('content')
-  const edit = read(commentEdit)
-  if (!edit) return Promise.resolve()
-  if (edit.text.trim() === edit.base.trim()) {
-    set(commentEdit, null)
-    return Promise.resolve()
-  }
-  return run(async () => {
-    await writeStory('shortcut.editComment', { id: edit.storyId, commentId: edit.commentId, from: edit.base, to: edit.text }, 'Comment updated.')
-    set(commentEdit, null)
-  })
+  return saveDraft(
+    commentEdit,
+    (edit) => edit.text.trim() === edit.base.trim(),
+    (edit) => writeStory('shortcut.editComment', { id: edit.storyId, commentId: edit.commentId, from: edit.base, to: edit.text }, 'Comment updated.')
+  )
 }
 
 function deleteComment(commentId: number): Promise<void> {
@@ -811,8 +818,7 @@ function startWorkspace(): Promise<void> {
       story.id,
       setTimeout(() => {
         finishStart(story.id)
-        at('workspace', startOwner(story.id))
-        set(error, `Orca didn't report back on the workspace for sc-${story.id}. Check Orca's workspace list before starting it again.`)
+        fail(`Orca didn't report back on the workspace for sc-${story.id}. Check Orca's workspace list before starting it again.`, 'workspace', startOwner(story.id))
       }, START_REPORT_TIMEOUT_MS)
     )
   })
@@ -873,9 +879,8 @@ export function setup(ctx: PanelContext): void {
     }),
     plugin.on('shortcut.workspaceFailed', (failed) => {
       finishStart(failed.storyId)
-      at('workspace', startOwner(failed.storyId))
       say(null)
-      set(error, `Could not create ${failed.name}: ${errorText({ code: failed.errorCode, message: failed.errorDetail })}`)
+      fail(`Could not create ${failed.name}: ${errorText({ code: failed.errorCode, message: failed.errorDetail })}`, 'workspace', startOwner(failed.storyId))
     })
   )
   ctx.subscriptions.push(
@@ -1032,11 +1037,6 @@ function WorkspaceCard() {
   )
 }
 
-function shortDate(iso: string): string {
-  const date = new Date(iso)
-  return Number.isNaN(date.getTime()) ? iso : date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-}
-
 const NO_EPIC = 'No epic'
 
 function groupStories(list: StorySummary[]): { key: string; title: string; stories: StorySummary[] }[] {
@@ -1110,9 +1110,10 @@ function StoryRow({ s }: { s: StorySummary }) {
     >
       <Stack gap="none">
         <Text size="sm" truncate>
-          {`sc-${s.id} ${s.name}`}
+          {s.name}
         </Text>
         <Text size="xs" truncate>
+          <Text muted size="xs">{`sc-${s.id} · `}</Text>
           <StateText story={s} />
           {owners ? <Text muted size="xs">{` · ${owners}`}</Text> : null}
         </Text>
@@ -1255,7 +1256,7 @@ function canLinkCurrent(linked: LinkedWorkspace[]): boolean {
 
 const startAnother = atom(false)
 
-function StartWorkspaceForm({ story }: { story: StoryDetail }) {
+function StartWorkspaceForm() {
   return (
     <Stack gap="sm">
       <Text muted size="xs">
@@ -1309,7 +1310,7 @@ function StoryWorkspaceSection({ story }: { story: StoryDetail }) {
           </Text>
         </Stack>
       ) : linked.length === 0 || read(startAnother) ? (
-        <StartWorkspaceForm story={story} />
+        <StartWorkspaceForm />
       ) : null}
       <WorkspaceActions story={story} linked={linked} creating={creating} />
     </Stack>
@@ -1365,13 +1366,7 @@ const PR_STATUS: Record<StoryDetail['pullRequests'][number]['status'], { tone: '
 
 const linkTarget = atom<'browser' | 'orca'>('browser')
 
-async function loadLinkTarget(): Promise<void> {
-  try {
-    set(linkTarget, (await settings.get('openLinksIn')) === 'orca' ? 'orca' : 'browser')
-  } catch {
-    set(linkTarget, 'browser')
-  }
-}
+const loadLinkTarget = () => loadSetting(linkTarget, 'openLinksIn', (value) => (value === 'orca' ? 'orca' : 'browser'), 'browser')
 
 function openUrl(url: string | null | undefined): void {
   if (!url) return
@@ -1702,8 +1697,8 @@ function CommentItem({ story, comment, mine }: { story: StoryDetail; comment: St
   const edit = read(commentEdit)
   const editing = edit?.storyId === story.id && edit.commentId === comment.id
   const deleting = read(commentDeleting) === comment.id
-  const shownComment = storyText(story).comments.get(comment.id)
-  const editable = mine && (shownComment?.bytes ?? utf8Length(comment.text)) <= TEXT_EDITABLE
+  const shownComment = storyText(story).comments.get(comment.id)!
+  const editable = mine && shownComment.bytes <= TEXT_EDITABLE
   return (
     <Stack gap="xs">
       <Row gap="xs" align="center" justify="between">
@@ -1751,7 +1746,7 @@ function CommentItem({ story, comment, mine }: { story: StoryDetail; comment: St
           onCancel={() => set(commentEdit, null)}
         />
       ) : (
-        <Markdown content={shownComment?.text ?? clip(comment.text, COMMENT_SHOWN).text} />
+        <Markdown content={shownComment.text} />
       )}
       {deleting ? (
         <Row gap="sm" align="center">
@@ -1946,7 +1941,7 @@ function EpicField({ story }: { story: StoryDetail }) {
           />
         ) : null}
       </Row>
-      <PickerStatus kind="epics" loaded={loaded} />
+      <PickerStatus kind="epics" />
       {hidden > 0 ? (
         <Text muted size="xs">
           {`${hidden} open epics aren't listed (Orca's ${SELECT_OPTIONS_MAX}-item limit).`}
@@ -1962,7 +1957,7 @@ function StoryMeta({ story }: { story: StoryDetail }) {
       <MetaRow label="Owners" fill>
         <Stack gap="none">
           <OwnersField story={story} />
-          <PickerStatus kind="members" loaded={read(members) !== null} />
+          <PickerStatus kind="members" />
           <MembersCutNote story={story} />
         </Stack>
       </MetaRow>

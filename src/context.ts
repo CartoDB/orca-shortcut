@@ -120,6 +120,6 @@ export function buildContextBlock(story: StoryDetail, maxChars = CONTEXT_MAX_CHA
   return [header, body, END].join('\n')
 }
 
-export function buildLaunchPrompt(story: StoryDetail, template?: string | null, fenceId?: string): string {
-  return [defaultInstructions(story, template), '', buildContextBlock(story, CONTEXT_MAX_CHARS, fenceId)].join('\n')
+export function buildLaunchPrompt(story: StoryDetail, template?: string | null): string {
+  return [defaultInstructions(story, template), '', buildContextBlock(story)].join('\n')
 }

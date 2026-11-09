@@ -81,7 +81,6 @@ export interface WorkspaceMember {
   mentionName: string
 }
 
-export type CurrentMember = WorkspaceMember
 
 export class ShortcutError extends Error {
   constructor(
@@ -177,6 +176,8 @@ const REQUEST_TIMEOUT_MS = 20_000
 const EPIC_LOOKUPS_BEFORE_LIST = 3
 const EPIC_LOOKUP_CONCURRENCY = 4
 
+const byPosition = (a: { position?: number }, b: { position?: number }) => (a.position ?? 0) - (b.position ?? 0)
+
 export class ShortcutClient {
   private readonly workflows = ttlCache(CACHE_MS, () => this.request<RawWorkflow[]>('GET', '/workflows'))
   private readonly members = ttlCache(CACHE_MS, async () => {
@@ -223,13 +224,9 @@ export class ShortcutClient {
     }
   }
 
-  async currentMember(): Promise<CurrentMember> {
+  async currentMember(): Promise<WorkspaceMember> {
     const m = await this.request<{ id: string; mention_name: string; name: string }>('GET', '/member')
     return { id: m.id, mentionName: m.mention_name, name: m.name }
-  }
-
-  private loadWorkflows(): Promise<RawWorkflow[]> {
-    return this.workflows.get()
   }
 
   private async loadMembers(): Promise<Map<string, string>> {
@@ -265,7 +262,7 @@ export class ShortcutClient {
 
   private async states(): Promise<Map<number, WorkflowState>> {
     const map = new Map<number, WorkflowState>()
-    for (const wf of await this.loadWorkflows()) {
+    for (const wf of await this.workflows.get()) {
       for (const s of wf.states) map.set(s.id, { id: s.id, name: s.name, type: s.type })
     }
     return map
@@ -326,7 +323,7 @@ export class ShortcutClient {
   async getStory(id: number): Promise<StoryDetail> {
     const [story, workflows, states, members] = await Promise.all([
       this.request<RawStory>('GET', `/stories/${id}`),
-      this.loadWorkflows(),
+      this.workflows.get(),
       this.states(),
       this.loadMembers()
     ])
@@ -338,7 +335,7 @@ export class ShortcutClient {
       labels: (story.labels ?? []).map((l) => l.name),
       ownerIds: story.owner_ids ?? [],
       workflowStates: [...(workflow?.states ?? [])]
-        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .sort(byPosition)
         .map((s) => ({ id: s.id, name: s.name, type: s.type })),
       comments: (story.comments ?? [])
         .filter((c) => !c.deleted && c.text)
@@ -356,7 +353,7 @@ export class ShortcutClient {
       requester: (story.requested_by_id && members.get(story.requested_by_id)) || null,
       requesterId: story.requested_by_id ?? null,
       tasks: [...(story.tasks ?? [])]
-        .sort((a, b) => (a.position ?? 0) - (b.position ?? 0))
+        .sort(byPosition)
         .map((t) => ({ id: t.id, description: t.description, complete: t.complete })),
       pullRequests: (story.pull_requests ?? []).map((pr) => ({
         id: pr.id,

@@ -15,9 +15,9 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { OPEN_STORY_KEY, readErrorCode, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type OrcaProject, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { OPEN_STORY_KEY, readErrorCode, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
-import { ShortcutClient, ShortcutError, type CurrentMember, type StoryDetail } from './shortcut'
+import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
 const TOKEN = 'apiToken'
 const LINKS = 'links'
@@ -86,8 +86,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         throw Object.assign(new Error(tagErrorCode(code, message)), { code })
       }
     })) as typeof orca.panels.handle
-  type Member = CurrentMember
-  type ClientEntry = { token: string; client: ShortcutClient; me: Promise<Member> | null }
+  type ClientEntry = { token: string; client: ShortcutClient; me: Promise<WorkspaceMember> | null }
   let cached: ClientEntry | null = null
   let currentBranch: string | null = null
   let currentDisplayName: string | null = null
@@ -109,7 +108,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return entry.client
   }
 
-  function memberOf(entry: ClientEntry): Promise<Member> {
+  function memberOf(entry: ClientEntry): Promise<WorkspaceMember> {
     if (!entry.me) {
       const pending = entry.client.currentMember()
       entry.me = pending
@@ -125,7 +124,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return entry.me
   }
 
-  async function me(): Promise<Member> {
+  async function me(): Promise<WorkspaceMember> {
     const c = await client()
     return cached?.client === c ? memberOf(cached) : c.currentMember()
   }
@@ -133,8 +132,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function status(): Promise<ConnectionStatus> {
     if (!(await hasToken())) return { configured: false, user: null }
     try {
-      const user = await me()
-      return { configured: true, user: { id: user.id, mentionName: user.mentionName, name: user.name } }
+      return { configured: true, user: await me() }
     } catch (error) {
       const parts = errorParts(error)
       return { configured: parts.errorCode !== 'unauthorized', user: null, ...parts }
@@ -228,10 +226,9 @@ export default function activate(orca: OrcaWorkerApi): void {
       branchId !== null ? storyStatus(branchId) : Promise.resolve('missing' as const),
       ...candidates.map((id) => storyStatus(id))
     ])
-    const branchOk = branchId !== null && branchStatus !== 'missing'
     const prIds = candidates.filter((_, i) => titleStatuses[i] === 'exists')
     const viaPr = pr?.number !== null && pr?.number !== undefined ? { pullRequest: pr.number } : {}
-    if (branchOk && branchId !== null) {
+    if (branchId !== null && branchStatus !== 'missing') {
       const mentioned = titleIds.includes(branchId)
       return {
         storyId: branchId,
@@ -408,7 +405,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const body = text.trim()
     requireText(body)
     const since = Date.now()
-    const earlier = new Set(((await stories.get(id).catch(() => null))?.comments ?? []).map((comment) => comment.id))
+    const earlier = new Set((stories.peek(id)?.comments ?? []).map((comment) => comment.id))
     return written(
       id,
       (c) => c.addComment(id, body),
@@ -533,16 +530,19 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     const prs = (code?.pullRequests ?? []).map((pr) => ({ ...pr, url: normalizePullRequestUrl(pr.url), repo: repoFromUrl(pr.url) }))
     const branches = (code?.branches ?? []).map((b) => ({ name: shortBranch(b.name), repo: repoFromUrl(b.url) }))
-    const isBase = (branch: string, repo: string | null) => known.some((other) => other.base === branch && sameRepo(other.repo, repo))
+    const longLived = (wt: WorktreePullRequests) => {
+      const children = known.filter((other) => other.base === wt.branch && sameRepo(other.repo, wt.repo)).length
+      return children >= 2 || (children === 1 && wt.base === null)
+    }
     for (const wt of known) {
-      const byUrl = prs.find((pr) => wt.pullRequestUrls.includes(pr.url))
+      const byUrl = prs.find((pr) => wt.pullRequests.some((own) => own.url === pr.url))
       if (byUrl) {
         byPath.set(wt.path, byUrl.number)
         continue
       }
       const byHead = prs.find((pr) => {
         const head = shortBranch(pr.branch)
-        return head === wt.branch && head !== '' && head !== shortBranch(pr.target) && sameRepo(pr.repo, wt.repo) && !isBase(head, wt.repo)
+        return head === wt.branch && head !== '' && head !== shortBranch(pr.target) && sameRepo(pr.repo, wt.repo) && !longLived(wt)
       })
       if (byHead) {
         byPath.set(wt.path, byHead.number)
@@ -601,11 +601,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
-  const projects = ttlCache(PROJECT_CACHE_MS, () => listProjects(orcaRun))
-
-  function cachedProjects(): Promise<OrcaProject[]> {
-    return projects.get()
-  }
+  const projectList = ttlCache(PROJECT_CACHE_MS, () => listProjects(orcaRun))
 
   async function projectOfBranch(branch: string): Promise<string | null> {
     const wanted = shortBranch(branch)
@@ -616,7 +612,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   handle('shortcut.orcaProjects', async ({ branch }) => {
     const [projects, currentProjectId] = await Promise.all([
-      cachedProjects(),
+      projectList.get(),
       branch ? projectOfBranch(branch).catch(() => null) : Promise.resolve(null)
     ])
     return { projects, currentProjectId }
