@@ -340,11 +340,10 @@ async function followSwitch(): Promise<void> {
   if (!current() || read(workspace) !== ws || !found) return
   if (!read(followWorkspace) || !read(connection)?.configured || userOpening > 0 || hasUnsavedEdits()) return
   const shown = read(detail)
-  if (shown && !read(openStoryFollowed)) return
   const next = found.story?.storyId ?? null
   if (next !== null && next !== shown?.id) {
     await openStory(next, { followed: true })
-  } else if (next === null && shown) {
+  } else if (next === null && shown && read(openStoryFollowed)) {
     closeStory()
   } else {
     storyCalls.cancel()

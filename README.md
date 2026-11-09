@@ -41,7 +41,7 @@ To remove it: `orca plugin uninstall cartodb.shortcut-for-orca`.
 | --- | --- | --- |
 | "My active stories" query | `owner:{me} !is:done !is:archived` | Search query for the default list; `{me}` is your mention name. |
 | Stories per list | 25 | Page size, 1 to 250. |
-| Open the workspace's story when you switch workspaces | On | While the panel shows the story list or a story it opened this way, switching to a workspace with a linked story opens it, and switching to one without goes back to the list. A story you opened yourself, or one with an unsaved edit or comment, stays open. |
+| Open the workspace's story when you switch workspaces | On | Switching to a workspace with a linked story opens that story. Switching to one without goes back to the list if the panel opened the current story this way; a story you opened yourself stays open. A story with an unsaved edit or comment always stays open. |
 | Open links in | Your default browser | Where stories, epics, pull requests and branches open: your default browser or Orca's built-in browser, which keeps its own sign-ins. |
 | Instructions for a new-workspace agent | empty | What a launched agent is asked to do. Placeholders: `{id}` `{url}`. The story's title, description and comments always follow inside the untrusted-data block, so story text never reaches the instruction line. |
 

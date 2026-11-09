@@ -345,13 +345,13 @@ test('switching workspaces opens the new workspace story from the list or the pr
   await view.unmount()
 })
 
-test('switching workspaces leaves a story you opened yourself', async () => {
+test('switching to a workspace with a story replaces a story you opened yourself', async () => {
   const view = await mount(panel, { host: followHost() })
   await switchTo(view, 'ws-c')
   await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
   await switchTo(view, 'ws-b')
   await settle()
-  assert.ok(view.find({ text: 'Story 300' }), view.summary().join('; '))
+  assert.ok(view.find({ text: 'Story 123' }), view.summary().join('; '))
   await view.unmount()
 })
 
@@ -434,13 +434,13 @@ test('a failed workspace lookup during a switch keeps the story open', async () 
   await view.unmount()
 })
 
-test('a story you opened yourself stays open even if it is the previous workspace story', async () => {
+test('switching to a workspace without a story keeps a story you opened yourself', async () => {
   const view = await mount(panel, { host: followHost() })
   await switchTo(view, 'ws-b')
-  await view.press({ type: 'ListItem', text: /^sc-123 Fix token refresh/ })
-  await switchTo(view, 'ws-a')
+  await view.press({ type: 'ListItem', text: /^sc-300 Something else/ })
+  await switchTo(view, 'ws-c')
   await settle()
-  assert.ok(view.find({ text: 'Story 123' }), view.summary().join('; '))
+  assert.ok(view.find({ text: 'Story 300' }), view.summary().join('; '))
   await view.unmount()
 })
 
