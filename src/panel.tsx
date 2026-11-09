@@ -1407,11 +1407,9 @@ function StoryHeader({ story }: { story: StoryDetail }) {
     <Stack gap="xs">
       <Row gap="sm" align="center" justify="between">
         <Row gap="xs" align="center">
-          <List label={`${typeName} · open in Shortcut`}>
-            <ListItem icon={typeIcon(story.type)} onPress={() => openUrl(story.url)}>
-              <Heading level={3}>{eyebrow}</Heading>
-            </ListItem>
-          </List>
+          <Button size="sm" variant="ghost" icon={typeIcon(story.type)} tooltip={`Open ${typeName.toLowerCase()} in Shortcut`} onPress={() => openUrl(story.url)}>
+            {eyebrow}
+          </Button>
           <IconButton
             size="xs"
             variant="ghost"

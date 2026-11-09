@@ -760,8 +760,8 @@ test('shows tasks with progress, code status and tabbed comments, and ticks a ta
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   const tree = JSON.stringify(view.tree())
-  assert.ok(view.summary().includes('Heading "sc-123 · 3 pts"'), view.summary().join('; '))
-  assert.ok(view.find({ type: 'ListItem', text: /^sc-123/ }))
+  const storyLink = view.find({ type: 'Button', text: 'sc-123 · 3 pts' }) as { props?: { tooltip?: string } } | null
+  assert.equal(storyLink?.props?.tooltip, 'Open bug in Shortcut', view.summary().join('; '))
   assert.ok(tree.includes('{"type":"Badge","props":{"tone":"danger"},"children":["Blocked"]}'))
   assert.ok(tree.includes('"value":50'))
   assert.ok(tree.includes('{"type":"Text","props":{"tone":"success","size":"xs","weight":"medium"},"children":["Merged"]}'))
@@ -831,7 +831,7 @@ test('opens the story and its epic in the default browser', async () => {
   host.respond('shell.openExternal', { opened: true })
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  await view.press({ type: 'ListItem', text: /^sc-123/ })
+  await view.press({ type: 'Button', text: /^sc-123/ })
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   await view.press({ label: 'Open epic in Shortcut' })
   assert.deepEqual(host.callsOf('shell.openExternal'), [
@@ -848,7 +848,7 @@ test("opens links in Orca's built-in browser when set to", async () => {
   const host = linkHost('orca', asked)
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  await view.press({ type: 'ListItem', text: /^sc-123/ })
+  await view.press({ type: 'Button', text: /^sc-123/ })
   assert.deepEqual(asked, [{ name: 'orca', input: { url: 'https://app.shortcut.com/acme/story/123' } }])
   assert.deepEqual(host.callsOf('shell.openExternal'), [])
   await view.unmount()
