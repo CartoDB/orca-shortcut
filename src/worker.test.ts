@@ -78,11 +78,23 @@ test('a search Shortcut rejects reports its message as an invalid query', async 
   await worker.deactivate()
 })
 
-test('a reload asks for at least as many stories as are shown', async () => {
+test('a reload follows pages of the usual size until it has as many stories as were shown', async () => {
   const { worker, shortcut } = await setup()
-  await worker.request('shortcut.stories', { query: 'is:started', size: 60 })
-  const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
-  assert.equal(new URLSearchParams(search.path.split('?')[1]).get('page_size'), '60')
+  const { fetchImpl } = fakeShortcut()
+  const sizes: string[] = []
+  main.setFetch((async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(String(input))
+    if (!url.pathname.endsWith('/search/stories')) return fetchImpl(input, init)
+    sizes.push(url.searchParams.get('page_size')!)
+    const page = Number(url.searchParams.get('next') ?? '0')
+    const data = Array.from({ length: 25 }, (_, i) => ({ ...RAW_STORY, id: 1000 + page * 25 + i }))
+    return new Response(JSON.stringify({ data, total: 300, next: page < 11 ? `/api/v3/search/stories?next=${page + 1}` : null }), { status: 200 })
+  }) as typeof fetch)
+  const result = await worker.request('shortcut.stories', { query: 'is:started', size: 60 })
+  assert.equal(result.stories.length, 75)
+  assert.equal(result.next, '3')
+  assert.deepEqual(sizes, ['25', '25', '25'])
+  assert.equal(shortcut.calls.filter((c) => c.path.startsWith('/search/stories')).length, 0)
   await worker.deactivate()
 })
 

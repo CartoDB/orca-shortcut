@@ -27,6 +27,7 @@ const STATUS_REFRESH_MS = 5 * 60_000
 const WORKTREE_CACHE_MS = 15_000
 const PROJECT_CACHE_MS = 30_000
 const STORY_CACHE_MS = 60_000
+const MAX_RELOADED_STORIES = 1000
 const JUST_FETCHED_MS = 2_000
 const REFRESH_AFTER_WRITE_MS = 8_000
 
@@ -379,8 +380,21 @@ export default function activate(orca: OrcaWorkerApi): void {
     const limit = await orca.settings.get('limit')
     const q = query.trim()
     if (!q) return { stories: [], total: 0, next: null }
-    const pageSize = Math.max(typeof limit === 'number' ? limit : 25, typeof size === 'number' ? size : 0)
-    return (await client()).searchStories(q, pageSize, next)
+    const pageSize = typeof limit === 'number' ? limit : 25
+    const c = await client()
+    const first = await c.searchStories(q, pageSize, next)
+    const wanted = typeof size === 'number' ? Math.min(size, MAX_RELOADED_STORIES) : 0
+    const stories = [...first.stories]
+    let { next: more, total } = first
+    while (more && stories.length < wanted) {
+      const page = await c.searchStories(q, pageSize, more)
+      const seen = new Set(stories.map((s) => s.id))
+      stories.push(...page.stories.filter((s) => !seen.has(s.id)))
+      more = page.next
+      total = page.total
+      if (page.stories.length === 0) break
+    }
+    return { stories, total, next: more }
   })
 
   handle('shortcut.story', async ({ id, fresh }) => {

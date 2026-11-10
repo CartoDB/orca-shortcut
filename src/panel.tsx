@@ -378,7 +378,7 @@ function accountKnown(): boolean {
 }
 
 function searchSavable(): boolean {
-  return accountKnown() && !read(queryError) && read(searchDraft).trim() === read(searchQuery).trim()
+  return accountKnown() && !read(queryError) && !read(loadingList) && read(searchDraft).trim() === read(searchQuery).trim()
 }
 
 function saveSearchToView(): void {
@@ -1562,7 +1562,7 @@ function StoryList() {
         ) : null}
       </Stack>
       <Stack gap="sm">
-        {!list && !rejected && (read(loadingList) || !queryReady(appliedQuery())) ? <Spinner label="Loading stories" /> : null}
+        {!list && !rejected && (read(loadingList) || (!queryReady(appliedQuery()) && !read(connection)?.errorCode)) ? <Spinner label="Loading stories" /> : null}
         {rejected && !list ? (
           <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
         ) : null}

@@ -978,6 +978,14 @@ test('views cannot be changed and {me} searches wait until Shortcut says who is 
   await view.unmount()
 })
 
+test('a failed status check shows no endless spinner', async () => {
+  const view = await mount(panel, {
+    host: testHost({ requests: { 'shortcut.status': () => ({ configured: true, user: null, errorCode: 'network', errorDetail: 'fetch failed' }) } })
+  })
+  assert.equal(view.find({ type: 'Spinner', label: 'Loading stories' }), null, view.summary().join('; '))
+  await view.unmount()
+})
+
 test('a reload keeps the pages already shown', async () => {
   const asked: { query: string; next?: string; size?: number }[] = []
   const second = { ...SUMMARY, id: 124, name: 'Second page story' }
