@@ -6,7 +6,7 @@ export const OPEN_STORY_KEY = 'shortcut.openStoryId'
 export const OPEN_REQUEST_KEY = 'shortcut.openRequest'
 export const VIEWS_KEY = 'shortcut.views'
 
-export interface SavedView {
+export type SavedView = {
   id: string
   name: string
   query: string

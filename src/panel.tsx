@@ -132,9 +132,17 @@ const workspaceStory = atom<WorkspaceStory | null>(null)
 const collapsedEpics = atom<string[]>('shortcut.collapsedEpics', [], { persist: 'plugin' })
 const searchDraft = atom('')
 const searchQuery = atom('')
-const views = atom<SavedView[] | null>(VIEWS_KEY, null, { persist: 'storage' })
+const storedViews = atom<unknown>(VIEWS_KEY, null, { persist: 'storage' })
+const views = atom<SavedView[] | null>(null)
+let viewWrites: Promise<unknown> = Promise.resolve()
+
+function setViews(list: SavedView[]): void {
+  set(views, list)
+  viewWrites = viewWrites.then(() => storage.set(VIEWS_KEY, list)).catch(() => undefined)
+}
 const activeViewId = atom<string | null>('shortcut.activeView', null, { persist: 'plugin' })
 const viewForm = atom<{ id: string | null; name: string; query: string } | null>(null)
+const managingViews = atom(false)
 const stories = atom<StorySummary[] | null>(null)
 const total = atom(0)
 const loadingList = atom(false)
@@ -309,14 +317,11 @@ function toggleViewForm(next: { id: string | null; name: string; query: string }
 
 function chooseView(id: string): void {
   set(activeViewId, id)
-  set(viewForm, null)
   void loadStories()
 }
 
-function writeViews(next: SavedView[], active: string): void {
-  set(views, next)
-  set(activeViewId, active)
-  set(viewForm, null)
+function showView(id: string): void {
+  set(activeViewId, id)
   if (read(searchQuery)) {
     set(searchQuery, '')
     set(searchDraft, '')
@@ -330,29 +335,34 @@ function saveView(): void {
   const name = form.name.trim()
   const query = form.query.trim()
   if (!name || !query) return
-  const list = [...savedViews()]
+  set(viewForm, null)
   if (form.id === null) {
     const id = `v-${Date.now().toString(36)}`
-    writeViews([...list, { id, name, query }], id)
-  } else {
-    writeViews(
-      list.map((v) => (v.id === form.id ? { ...v, name, query } : v)),
-      form.id
-    )
+    setViews([...savedViews(), { id, name, query }])
+    showView(id)
+    return
   }
+  const changed = savedViews().find((v) => v.id === form.id)
+  setViews(savedViews().map((v) => (v.id === form.id ? { ...v, name, query } : v)))
+  if (form.id === activeView().id && changed?.query !== query) void loadStories()
 }
 
 function deleteView(id: string): void {
+  const wasActive = activeView().id === id
   const list = savedViews().filter((v) => v.id !== id)
   if (list.length === 0) return
-  writeViews(list, list[0].id)
+  if (read(viewForm)?.id === id) set(viewForm, null)
+  setViews(list)
+  if (wasActive) showView(list[0].id)
 }
 
-function makeFirstView(id: string): void {
-  const list = savedViews()
-  const view = list.find((v) => v.id === id)
-  if (!view) return
-  writeViews([view, ...list.filter((v) => v.id !== id)], id)
+function moveView(id: string, by: -1 | 1): void {
+  const list = [...savedViews()]
+  const from = list.findIndex((v) => v.id === id)
+  const to = from + by
+  if (from < 0 || to < 0 || to >= list.length) return
+  ;[list[from], list[to]] = [list[to], list[from]]
+  setViews(list)
 }
 
 async function loadStories(): Promise<void> {
@@ -1006,6 +1016,8 @@ function finishStart(storyId: number): void {
 }
 
 export function setup(ctx: PanelContext): void {
+  set(views, parseViews(read(storedViews)))
+  viewWrites = Promise.resolve()
   workspaceSeen = false
   statusError = ownedError()
   stopStatusRetry()
@@ -1342,10 +1354,13 @@ function StoryList() {
             {searching ? null : (
               <IconButton
                 size="xs"
-                variant="ghost"
-                icon="edit"
-                label="Edit view"
-                onPress={() => toggleViewForm({ ...activeView() })}
+                variant={read(managingViews) ? 'solid' : 'ghost'}
+                icon="settings"
+                label="Manage views"
+                onPress={() => {
+                  if (read(managingViews) && read(viewForm)?.id) set(viewForm, null)
+                  update(managingViews, (open) => !open)
+                }}
               />
             )}
             <IconButton
@@ -1363,7 +1378,8 @@ function StoryList() {
             )}
           </Row>
         </Row>
-        {read(viewForm) ? <ViewForm /> : null}
+        {read(managingViews) && !searching ? <ViewManager /> : null}
+        {read(viewForm)?.id === null ? <ViewForm /> : null}
         {read(loadingList) && !list ? <Spinner label="Loading stories" /> : null}
         {list && list.length === 0 ? (
           <EmptyState icon="flag" title="No stories" description={searching ? 'Nothing matches.' : 'No stories in this view.'} />
@@ -1391,51 +1407,92 @@ function StoryList() {
   )
 }
 
-function ViewForm() {
-  const form = read(viewForm)
-  if (!form) return null
-  const existing = form.id === null ? null : savedViews().findIndex((v) => v.id === form.id)
-  const edit = (patch: Partial<typeof form>) => update(viewForm, (f) => (f ? { ...f, ...patch } : f))
+function ViewManager() {
+  const list = savedViews()
+  const editing = read(viewForm)?.id
   return (
-    <Card title={form.id === null ? 'New view' : 'Edit view'}>
-      <Stack gap="md">
-        <Stack gap="sm">
-          <Input label="Name" placeholder="My team's bugs" maxLength={80} value={form.name} onChange={(name) => edit({ name })} onSubmit={saveView} />
-          <Input
-            label="Shortcut search"
-            placeholder='team:"Web" type:bug !is:done'
-            maxLength={500}
-            value={form.query}
-            onChange={(query) => edit({ query })}
-            onSubmit={saveView}
-          />
-          <Text muted size="xs">
-            Shortcut search syntax. {'{me}'} is your mention name.
-          </Text>
-        </Stack>
-        <Row gap="sm" align="center" justify="between" wrap>
-          <Row gap="sm" align="center">
-            <Button size="sm" variant="solid" disabled={!form.name.trim() || !form.query.trim()} onPress={saveView}>
-              Save
-            </Button>
-            <Button size="sm" variant="ghost" onPress={() => set(viewForm, null)}>
-              Cancel
-            </Button>
-          </Row>
-          {form.id !== null && existing !== null && existing >= 0 ? (
-            <Row gap="xs" align="center">
-              {existing > 0 ? (
-                <IconButton size="xs" variant="ghost" icon="star" label="Make first" tooltip="Make this the first view" onPress={() => makeFirstView(form.id!)} />
-              ) : null}
-              {savedViews().length > 1 ? (
-                <IconButton size="xs" variant="ghost" tone="danger" icon="delete" label="Delete view" onPress={() => deleteView(form.id!)} />
-              ) : null}
+    <Card title="Views">
+      <Stack gap="sm">
+        {list.map((v, i) =>
+          v.id === editing ? (
+            <ViewForm />
+          ) : (
+            <Row gap="sm" align="center" justify="between">
+              <Stack gap="xs">
+                <Text size="sm" weight={v.id === activeView().id ? 'semibold' : 'regular'} truncate>
+                  {v.name}
+                </Text>
+                <Text muted size="xs" truncate>
+                  {v.query}
+                </Text>
+              </Stack>
+              <Row gap="xs" align="center">
+                <IconButton size="xs" variant="ghost" icon="collapse" label={`Move ${v.name} up`} tooltip="Move up" disabled={i === 0} onPress={() => moveView(v.id, -1)} />
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  icon="expand"
+                  label={`Move ${v.name} down`}
+                  tooltip="Move down"
+                  disabled={i === list.length - 1}
+                  onPress={() => moveView(v.id, 1)}
+                />
+                <IconButton size="xs" variant="ghost" icon="edit" label={`Edit ${v.name}`} tooltip="Edit" onPress={() => toggleViewForm({ ...v })} />
+                <IconButton
+                  size="xs"
+                  variant="ghost"
+                  tone="danger"
+                  icon="delete"
+                  label={`Delete ${v.name}`}
+                  tooltip={list.length === 1 ? 'The last view cannot be deleted' : 'Delete'}
+                  disabled={list.length === 1}
+                  onPress={() => deleteView(v.id)}
+                />
+              </Row>
             </Row>
-          ) : null}
+          )
+        )}
+        <Row justify="end">
+          <Button size="sm" variant="ghost" onPress={() => { set(viewForm, null); set(managingViews, false) }}>
+            Done
+          </Button>
         </Row>
       </Stack>
     </Card>
   )
+}
+
+function ViewForm() {
+  const form = read(viewForm)
+  if (!form) return null
+  const edit = (patch: Partial<typeof form>) => update(viewForm, (f) => (f ? { ...f, ...patch } : f))
+  const fields = (
+    <Stack gap="md">
+      <Stack gap="sm">
+        <Input label="Name" placeholder="My team's bugs" maxLength={80} value={form.name} onChange={(name) => edit({ name })} onSubmit={saveView} />
+        <Input
+          label="Shortcut search"
+          placeholder='team:"Web" type:bug !is:done'
+          maxLength={500}
+          value={form.query}
+          onChange={(query) => edit({ query })}
+          onSubmit={saveView}
+        />
+        <Text muted size="xs">
+          Shortcut search syntax. {'{me}'} is your mention name.
+        </Text>
+      </Stack>
+      <Row gap="sm" align="center">
+        <Button size="sm" variant="solid" disabled={!form.name.trim() || !form.query.trim()} onPress={saveView}>
+          Save
+        </Button>
+        <Button size="sm" variant="ghost" onPress={() => set(viewForm, null)}>
+          Cancel
+        </Button>
+      </Row>
+    </Stack>
+  )
+  return form.id === null ? <Card title="New view">{fields}</Card> : fields
 }
 
 function workspaceSourceText(item: LinkedWorkspace): string {
