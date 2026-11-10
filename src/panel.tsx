@@ -303,6 +303,10 @@ function activeView(): SavedView {
   return list.find((v) => v.id === read(activeViewId)) ?? list[0]
 }
 
+function toggleViewForm(next: { id: string | null; name: string; query: string }): void {
+  update(viewForm, (open) => (open && open.id === next.id ? null : next))
+}
+
 function chooseView(id: string): void {
   set(activeViewId, id)
   set(viewForm, null)
@@ -1341,7 +1345,7 @@ function StoryList() {
                 variant="ghost"
                 icon="edit"
                 label="Edit view"
-                onPress={() => set(viewForm, { id: activeView().id, name: activeView().name, query: activeView().query })}
+                onPress={() => toggleViewForm({ ...activeView() })}
               />
             )}
             <IconButton
@@ -1349,7 +1353,7 @@ function StoryList() {
               variant="ghost"
               icon="add"
               label={searching ? 'Save search as a view' : 'New view'}
-              onPress={() => set(viewForm, { id: null, name: '', query: read(searchQuery) })}
+              onPress={() => toggleViewForm({ id: null, name: '', query: read(searchQuery) })}
             />
             {groups.length > 0 ? <CollapseAllButton keys={groups.map((g) => g.key)} /> : null}
             {read(loadingList) || read(busy) ? (

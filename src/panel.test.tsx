@@ -751,6 +751,11 @@ test('a view can be edited, moved first and deleted, but the last one stays', as
   assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done' } })
   await view.press({ label: 'Edit view' })
   assert.equal(view.find({ label: 'Delete view' }), null)
+  await view.press({ label: 'Edit view' })
+  assert.equal(view.find({ label: 'Name' }), null)
+  await view.press({ label: 'New view' })
+  await view.press({ label: 'New view' })
+  assert.equal(view.find({ label: 'Name' }), null)
   await view.unmount()
 })
 
