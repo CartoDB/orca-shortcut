@@ -14,11 +14,19 @@ export type SavedView = {
 
 export const DEFAULT_VIEWS: readonly SavedView[] = [{ id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done !is:archived' }]
 
+export function splitViews(value: unknown): { views: SavedView[]; unreadable: unknown[] } {
+  const views: SavedView[] = []
+  const unreadable: unknown[] = []
+  for (const v of Array.isArray(value) ? value : []) {
+    const readable = typeof v?.id === 'string' && typeof v.name === 'string' && typeof v.query === 'string' && Boolean(v.query.trim())
+    if (readable && !views.some((w) => w.id === v.id)) views.push({ ...v, query: v.query.trim() })
+    else unreadable.push(v)
+  }
+  return { views, unreadable }
+}
+
 export function parseViews(value: unknown): SavedView[] | null {
-  if (!Array.isArray(value)) return null
-  const views = value.filter(
-    (v): v is SavedView => typeof v?.id === 'string' && typeof v.name === 'string' && typeof v.query === 'string' && Boolean(v.query.trim())
-  )
+  const { views } = splitViews(value)
   return views.length > 0 ? views : null
 }
 

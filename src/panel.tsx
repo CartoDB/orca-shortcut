@@ -36,6 +36,7 @@ import {
   update,
   Textarea,
   type Atom,
+  type JsonValue,
   type OrcaNode,
   type PanelContext,
   type PluginRequestInput
@@ -47,8 +48,8 @@ import {
   DEFAULT_VIEWS,
   OPEN_REQUEST_KEY,
   OPEN_STORY_KEY,
-  parseViews,
   readErrorCode,
+  splitViews,
   VIEWS_KEY,
   type SavedView,
   type ConnectionStatus,
@@ -134,14 +135,37 @@ const searchDraft = atom('')
 const searchQuery = atom('')
 const storedViews = atom<unknown>(VIEWS_KEY, null, { persist: 'storage' })
 const views = atom<SavedView[] | null>(null)
-let viewWrites: Promise<unknown> = Promise.resolve()
+const activeViewId = atom<string | null>('shortcut.activeView', null, { persist: 'plugin' })
+const renaming = atom<{ id: string; name: string } | null>(null)
+const newViewName = atom<string | null>(null)
+let unreadableViews: unknown[] = []
+let viewSync = { writes: Promise.resolve() as Promise<unknown>, pending: 0 }
 
 function setViews(list: SavedView[]): void {
+  const active = activeView().id
   set(views, list)
-  viewWrites = viewWrites.then(() => storage.set(VIEWS_KEY, list)).catch(() => undefined)
+  if (list.some((v) => v.id === active)) set(activeViewId, active)
+  const stored = [...list, ...unreadableViews] as JsonValue[]
+  const sync = viewSync
+  sync.pending += 1
+  sync.writes = sync.writes
+    .then(() => storage.set(VIEWS_KEY, stored))
+    .catch(() => undefined)
+    .finally(() => {
+      sync.pending -= 1
+    })
 }
-const activeViewId = atom<string | null>('shortcut.activeView', null, { persist: 'plugin' })
-const viewForm = atom<{ id: string | null; name: string } | null>(null)
+
+function adoptViews(value: unknown): void {
+  const before = activeView()
+  const edited = searchEdited()
+  const { views: list, unreadable } = splitViews(value)
+  unreadableViews = unreadable
+  set(views, list.length > 0 ? list : null)
+  if (read(activeViewId) !== activeView().id) set(activeViewId, activeView().id)
+  if (read(renaming) && !list.some((v) => v.id === read(renaming)?.id)) set(renaming, null)
+  if (!edited && activeView().query !== before.query) resetSearch()
+}
 const managingViews = atom(false)
 const stories = atom<StorySummary[] | null>(null)
 const total = atom(0)
@@ -303,7 +327,7 @@ function afterWrite(id: number, answer: { story: StoryDetail | null }, done: str
 }
 
 function savedViews(): readonly SavedView[] {
-  return parseViews(read(views)) ?? DEFAULT_VIEWS
+  return read(views) ?? DEFAULT_VIEWS
 }
 
 function activeView(): SavedView {
@@ -318,6 +342,7 @@ function showView(id: string): void {
 
 function resetSearch(): void {
   const query = activeView().query
+  set(newViewName, null)
   set(searchDraft, query)
   set(searchQuery, query)
   void loadStories()
@@ -334,20 +359,21 @@ function saveSearchToView(): void {
   setViews(savedViews().map((v) => (v.id === id ? { ...v, query } : v)))
 }
 
-function saveView(): void {
-  const form = read(viewForm)
-  if (!form) return
-  const name = form.name.trim()
-  if (!name) return
-  set(viewForm, null)
-  if (form.id === null) {
-    const query = read(searchQuery).trim()
-    if (!query) return
-    const id = `v-${Date.now().toString(36)}`
-    setViews([...savedViews(), { id, name, query }])
-    set(activeViewId, id)
-    return
-  }
+function saveNewView(): void {
+  const name = read(newViewName)?.trim()
+  const query = read(searchQuery).trim()
+  if (!name || !query) return
+  set(newViewName, null)
+  const id = `v-${Date.now().toString(36)}`
+  setViews([...savedViews(), { id, name, query }])
+  set(activeViewId, id)
+}
+
+function renameView(): void {
+  const form = read(renaming)
+  const name = form?.name.trim()
+  if (!form || !name) return
+  set(renaming, null)
   setViews(savedViews().map((v) => (v.id === form.id ? { ...v, name } : v)))
 }
 
@@ -355,7 +381,7 @@ function deleteView(id: string): void {
   const wasActive = activeView().id === id
   const list = savedViews().filter((v) => v.id !== id)
   if (list.length === 0) return
-  if (read(viewForm)?.id === id) set(viewForm, null)
+  if (read(renaming)?.id === id) set(renaming, null)
   setViews(list)
   if (wasActive) showView(list[0].id)
 }
@@ -1020,10 +1046,11 @@ function finishStart(storyId: number): void {
 }
 
 export function setup(ctx: PanelContext): void {
-  set(views, parseViews(read(storedViews)))
+  viewSync = { writes: Promise.resolve(), pending: 0 }
+  set(searchQuery, '')
+  adoptViews(read(storedViews))
   set(searchDraft, activeView().query)
   set(searchQuery, activeView().query)
-  viewWrites = Promise.resolve()
   workspaceSeen = false
   statusError = ownedError()
   stopStatusRetry()
@@ -1086,6 +1113,15 @@ export function setup(ctx: PanelContext): void {
     }),
     storage.onDidChange(({ key }) => {
       if (key === OPEN_REQUEST_KEY) void takeOpenRequest()
+      if (key === VIEWS_KEY && viewSync.pending === 0) {
+        const sync = viewSync
+        void storage.get(VIEWS_KEY).then(
+          (value) => {
+            if (sync === viewSync && sync.pending === 0) adoptViews(value)
+          },
+          () => undefined
+        )
+      }
     })
   )
   void loadLinkTarget()
@@ -1309,7 +1345,7 @@ function submitSearch(): void {
   }
   set(searchQuery, query)
   set(searchDraft, query)
-  set(viewForm, null)
+  set(newViewName, null)
   void loadStories()
 }
 
@@ -1358,7 +1394,7 @@ function StoryList() {
               icon="settings"
               label="Manage views"
               onPress={() => {
-                if (read(managingViews) && read(viewForm)?.id) set(viewForm, null)
+                if (read(managingViews)) set(renaming, null)
                 update(managingViews, (open) => !open)
               }}
             />
@@ -1379,7 +1415,7 @@ function StoryList() {
               <Button size="xs" variant="ghost" tooltip={`Save this search to ${activeView().name}`} onPress={saveSearchToView}>
                 Save
               </Button>
-              <Button size="xs" variant="ghost" onPress={() => update(viewForm, (f) => (f?.id === null ? null : { id: null, name: '' }))}>
+              <Button size="xs" variant="ghost" onPress={() => update(newViewName, (name) => (name === null ? '' : null))}>
                 Save as new
               </Button>
               <Button size="xs" variant="ghost" tooltip={`Go back to ${activeView().name}`} onPress={resetSearch}>
@@ -1389,7 +1425,16 @@ function StoryList() {
           </Row>
         ) : null}
         {read(managingViews) ? <ViewManager /> : null}
-        {edited && read(viewForm)?.id === null ? <ViewForm /> : null}
+        {edited && read(newViewName) !== null ? (
+          <ViewForm
+            label="New view name"
+            placeholder="Name the new view"
+            name={read(newViewName) ?? ''}
+            onChange={(name) => set(newViewName, name)}
+            onSave={saveNewView}
+            onCancel={() => set(newViewName, null)}
+          />
+        ) : null}
         {read(loadingList) && !list ? <Spinner label="Loading stories" /> : null}
         {list && list.length === 0 ? (
           <EmptyState icon="flag" title="No stories" description="Nothing matches this search." />
@@ -1419,13 +1464,20 @@ function StoryList() {
 
 function ViewManager() {
   const list = savedViews()
-  const editing = read(viewForm)?.id
+  const editing = read(renaming)
   return (
     <Card title="Views">
       <Stack gap="sm">
         {list.map((v, i) =>
-          v.id === editing ? (
-            <ViewForm />
+          v.id === editing?.id ? (
+            <ViewForm
+              label="View name"
+              placeholder="View name"
+              name={editing.name}
+              onChange={(name) => set(renaming, { id: v.id, name })}
+              onSave={renameView}
+              onCancel={() => set(renaming, null)}
+            />
           ) : (
             <Row gap="sm" align="center" justify="between">
               <Stack gap="xs">
@@ -1447,7 +1499,7 @@ function ViewManager() {
                   disabled={i === list.length - 1}
                   onPress={() => moveView(v.id, 1)}
                 />
-                <IconButton size="xs" variant="ghost" icon="edit" label={`Rename ${v.name}`} tooltip="Rename" onPress={() => set(viewForm, { id: v.id, name: v.name })} />
+                <IconButton size="xs" variant="ghost" icon="edit" label={`Rename ${v.name}`} tooltip="Rename" onPress={() => set(renaming, { id: v.id, name: v.name })} />
                 <IconButton
                   size="xs"
                   variant="ghost"
@@ -1467,24 +1519,14 @@ function ViewManager() {
   )
 }
 
-function ViewForm() {
-  const form = read(viewForm)
-  if (!form) return null
+function ViewForm(props: { label: string; placeholder: string; name: string; onChange: (name: string) => void; onSave: () => void; onCancel: () => void }) {
   return (
     <Row gap="sm" align="center">
-      <Input
-        label={form.id === null ? 'New view name' : 'View name'}
-        labelHidden
-        placeholder={form.id === null ? 'Name the new view' : 'View name'}
-        maxLength={80}
-        value={form.name}
-        onChange={(name) => update(viewForm, (f) => (f ? { ...f, name } : f))}
-        onSubmit={saveView}
-      />
-      <Button size="sm" variant="solid" disabled={!form.name.trim()} onPress={saveView}>
+      <Input label={props.label} labelHidden placeholder={props.placeholder} maxLength={80} value={props.name} onChange={props.onChange} onSubmit={props.onSave} />
+      <Button size="sm" variant="solid" disabled={!props.name.trim()} onPress={props.onSave}>
         Save
       </Button>
-      <IconButton size="xs" variant="ghost" icon="close" label="Cancel" onPress={() => set(viewForm, null)} />
+      <IconButton size="xs" variant="ghost" icon="close" label="Cancel" onPress={props.onCancel} />
     </Row>
   )
 }

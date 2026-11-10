@@ -787,6 +787,59 @@ test('views are reordered, renamed and deleted from the view manager, but the la
   await view.unmount()
 })
 
+test('views written elsewhere replace the panel copy and reset an unedited search', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked) })
+  await storage.set('shortcut.views', [{ id: 'mine', name: 'Mine', query: 'owner:{me} is:started' }])
+  await settle()
+  await view.settled()
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} is:started')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} is:started' } })
+  await view.press({ label: 'Manage views' })
+  await view.press({ label: 'Rename Mine' })
+  await view.type({ label: 'View name' }, 'Started', { replace: true, submit: true })
+  assert.deepEqual(view.persisted.storage['shortcut.views'], [{ id: 'mine', name: 'Started', query: 'owner:{me} is:started' }])
+  await view.unmount()
+})
+
+test('moving views before one was ever picked keeps the shown view selected', async () => {
+  const view = await mount(panel, { host: connectedHost([], { storage: { 'shortcut.views': TWO_VIEWS } }) })
+  await view.press({ label: 'Manage views' })
+  await view.press({ label: 'Move Web bugs up' })
+  assert.equal(view.find({ label: 'View' })!.props.value, 'mine')
+  assert.equal(view.find({ text: 'Search edited' }), null)
+  await view.unmount()
+})
+
+test('stored views are read leniently and unreadable ones are kept', async () => {
+  const stored = [
+    { id: 'a', name: 'A', query: '  is:blocked  ' },
+    { id: 'a', name: 'Duplicate', query: 'y' },
+    { id: 'b', name: 'B', query: 42 },
+    { id: 'c', name: 'C', query: 'z' }
+  ]
+  const view = await mount(panel, { host: connectedHost([], { storage: { 'shortcut.views': stored } }) })
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'is:blocked')
+  assert.equal(view.find({ text: 'Search edited' }), null)
+  assert.deepEqual((view.find({ label: 'View' })!.props.options as { value: string }[]).map((o) => o.value), ['a', 'c'])
+  await view.press({ label: 'Manage views' })
+  await view.press({ label: 'Delete C' })
+  assert.deepEqual(view.persisted.storage['shortcut.views'], [{ id: 'a', name: 'A', query: 'is:blocked' }, stored[1], stored[2]])
+  await view.unmount()
+})
+
+test('running a search keeps a rename in progress', async () => {
+  const view = await mount(panel, { host: connectedHost([], { storage: { 'shortcut.views': TWO_VIEWS } }) })
+  await view.press({ label: 'Manage views' })
+  await view.press({ label: 'Rename Web bugs' })
+  await view.type({ label: 'View name' }, 'Bu', { replace: true })
+  await view.type({ label: 'Search stories' }, ' x', { submit: true })
+  await view.press({ type: 'Button', text: 'Save as new' })
+  assert.equal(view.find({ label: 'View name' })!.props.value, 'Bu')
+  assert.ok(view.find({ label: 'New view name' }))
+  await view.unmount()
+})
+
 test('a story shows at once from its list row while the rest loads', async () => {
   let release: () => void = () => undefined
   const gate = new Promise<void>((resolve) => (release = resolve))
