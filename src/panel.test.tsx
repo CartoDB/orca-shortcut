@@ -706,24 +706,17 @@ const TWO_VIEWS = [
   { id: 'bugs', name: 'Web bugs', query: 'team:"Web" type:bug' }
 ]
 
-test('starter views are saved on first load and the list follows the chosen view', async () => {
+test('the list starts on My active stories and follows the chosen view', async () => {
   const asked: { name: string; input: unknown }[] = []
-  const view = await mount(panel, {
-    host: testHost({
-      requests: {
-        'shortcut.starterViews': () => ({ views: TWO_VIEWS }),
-        'shortcut.stories': (input) => {
-          asked.push({ name: 'stories', input })
-          return { stories: [SUMMARY], total: 1 }
-        }
-      }
-    })
-  })
-  assert.deepEqual(view.persisted.storage['shortcut.views'], TWO_VIEWS)
-  await view.select({ label: 'View' }, 'bugs')
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'team:"Web" type:bug' } })
-  assert.equal(view.persisted.plugin['shortcut.activeView'], 'bugs')
+  const view = await mount(panel, { host: connectedHost(asked) })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done !is:archived' } })
+  assert.equal(view.persisted.storage['shortcut.views'], undefined)
   await view.unmount()
+  const saved = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': TWO_VIEWS } }) })
+  await saved.select({ label: 'View' }, 'bugs')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'team:"Web" type:bug' } })
+  assert.equal(saved.persisted.plugin['shortcut.activeView'], 'bugs')
+  await saved.unmount()
 })
 
 test('a search can be saved as a view', async () => {

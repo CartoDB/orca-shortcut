@@ -303,16 +303,6 @@ function activeView(): SavedView {
   return list.find((v) => v.id === read(activeViewId)) ?? list[0]
 }
 
-async function seedViews(): Promise<void> {
-  if (parseViews(read(views))) return
-  try {
-    const { views: starter } = await request('shortcut.starterViews')
-    if (!parseViews(read(views))) set(views, starter)
-  } catch {
-    return
-  }
-}
-
 function chooseView(id: string): void {
   set(activeViewId, id)
   set(viewForm, null)
@@ -500,7 +490,6 @@ function afterStatus(status: ConnectionStatus): void {
   if (status.configured && !status.user) retryStatus()
   if (status.configured) {
     void loadStories()
-    void seedViews()
     void loadProjects()
     void loadWorkspaceStory()
     const remembered = read(openStoryId)

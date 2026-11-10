@@ -229,14 +229,6 @@ export class ShortcutClient {
     return { id: m.id, mentionName: m.mention_name, name: m.name }
   }
 
-  async memberTeams(memberId: string): Promise<{ id: string; name: string }[]> {
-    const groups = await this.request<{ id: string; name: string; archived?: boolean; member_ids?: string[] }[]>('GET', '/groups')
-    return groups
-      .filter((g) => !g.archived && g.member_ids?.includes(memberId))
-      .map((g) => ({ id: g.id, name: g.name }))
-      .sort((a, b) => byName(a.name, b.name))
-  }
-
   private async loadMembers(): Promise<Map<string, string>> {
     return (await this.members.get()).names
   }

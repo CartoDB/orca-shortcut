@@ -51,25 +51,17 @@ test('connect validates the token before storing it', async () => {
   await worker.deactivate()
 })
 
-test('starter views include a view per team the person is on', async () => {
-  const { worker } = await setup()
-  const { views } = await worker.request('shortcut.starterViews')
-  assert.deepEqual(
-    views.map((v) => [v.name, v.query]),
-    [
-      ['My active stories', 'owner:{me} !is:done !is:archived'],
-      ['Requested by me', 'requester:{me} !is:done !is:archived'],
-      ['Web: in progress', 'team:"Web" is:started !is:done !is:archived'],
-      ['Web: open bugs', 'team:"Web" type:bug !is:done !is:archived']
-    ]
-  )
+test('a customised query from the old setting becomes the saved first view', async () => {
+  const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} is:started' } })
+  await waitFor(() => host.data().storage['shortcut.views'] !== undefined)
+  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' }])
   await worker.deactivate()
 })
 
-test('a customised query from the old setting becomes the first view', async () => {
-  const { worker } = await setup({ settings: { mineQuery: 'owner:{me} is:started' } })
-  const { views } = await worker.request('shortcut.starterViews')
-  assert.deepEqual(views[0], { id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' })
+test('the default query from the old setting saves nothing', async () => {
+  const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} !is:done !is:archived' } })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.equal(host.data().storage['shortcut.views'], undefined)
   await worker.deactivate()
 })
 

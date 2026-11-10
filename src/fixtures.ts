@@ -92,13 +92,6 @@ export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY
     if (path === '/member') return json(ME)
     if (path === '/workflows') return json(WORKFLOWS)
     if (path === '/members') return json(MEMBERS)
-    if (path === '/groups') {
-      return json([
-        { id: 'g-web', name: 'Web', member_ids: ['u-me'] },
-        { id: 'g-old', name: 'Old', archived: true, member_ids: ['u-me'] },
-        { id: 'g-sales', name: 'Sales', member_ids: ['u-2'] }
-      ])
-    }
     const epic = /^\/epics\/(\d+)$/.exec(path)
     if (epic) {
       const found = EPICS.find((e) => e.id === Number(epic[1]))

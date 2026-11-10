@@ -92,7 +92,6 @@ declare module 'orca' {
       input: { query: string }
       output: { stories: StorySummary[]; total: number }
     }
-    'shortcut.starterViews': { output: { views: SavedView[] } }
     'shortcut.story': { input: { id: number; fresh?: boolean }; output: StoryDetail }
     'shortcut.setState': { input: { id: number; stateId: number }; output: { story: StoryDetail | null } }
     'shortcut.assignToMe': { input: { id: number }; output: { story: StoryDetail | null } }

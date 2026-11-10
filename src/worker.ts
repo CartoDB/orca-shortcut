@@ -15,7 +15,7 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { DEFAULT_VIEWS, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, type SavedView, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { DEFAULT_VIEWS, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -327,23 +327,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return query.replace(/\{me\}/g, name)
   }
 
-  async function starterViews(): Promise<SavedView[]> {
-    const legacy = await stringSetting(orca, 'mineQuery').catch(() => null)
-    const mine = legacy?.trim() ? DEFAULT_VIEWS.map((v) => ({ ...v, query: legacy.trim() })) : DEFAULT_VIEWS
-    const personal = [...mine, { id: 'requested', name: 'Requested by me', query: 'requester:{me} !is:done !is:archived' }]
-    let teams: { id: string; name: string }[] = []
-    try {
-      teams = await (await client()).memberTeams((await me()).id)
-    } catch (error) {
-      logError('load teams', error)
-    }
-    const team = teams
-      .filter((t) => !t.name.includes('"'))
-      .flatMap((t) => [
-        { id: `team-${t.id}-started`, name: `${t.name}: in progress`, query: `team:"${t.name}" is:started !is:done !is:archived` },
-        { id: `team-${t.id}-bugs`, name: `${t.name}: open bugs`, query: `team:"${t.name}" type:bug !is:done !is:archived` }
-      ])
-    return [...personal, ...team]
+  async function migrateListQuery(): Promise<void> {
+    const legacy = await stringSetting(orca, 'mineQuery')
+    if (!legacy || legacy === DEFAULT_VIEWS[0].query || parseViews(await orca.storage.get(VIEWS_KEY))) return
+    await orca.storage.set(
+      VIEWS_KEY,
+      DEFAULT_VIEWS.map((v) => ({ ...v, query: legacy }))
+    )
   }
 
   deactivate()
@@ -351,6 +341,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (currentBranch) void updateStatusBar()
   }, STATUS_REFRESH_MS)
   refreshTimer.unref?.()
+  void migrateListQuery().catch((error) => logError('move the list query setting into a view', error))
   void hasToken()
     .then((has) => (has ? client().then((c) => c.warm()) : undefined))
     .catch(() => undefined)
@@ -390,8 +381,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     void updateStatusBar()
     return status()
   }
-
-  handle('shortcut.starterViews', async () => ({ views: await starterViews() }))
 
   handle('shortcut.stories', async ({ query }) => {
     const [limit, q] = await Promise.all([orca.settings.get('limit'), expandQuery(query)])
