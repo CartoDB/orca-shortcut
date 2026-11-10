@@ -97,8 +97,8 @@ declare module 'orca' {
     'shortcut.connect': { input: { token: string }; output: ConnectionStatus }
     'shortcut.disconnect': { output: ConnectionStatus }
     'shortcut.stories': {
-      input: { query: string }
-      output: { stories: StorySummary[]; total: number }
+      input: { query: string; next?: string }
+      output: { stories: StorySummary[]; total: number; next?: string | null }
     }
     'shortcut.story': { input: { id: number; fresh?: boolean }; output: StoryDetail }
     'shortcut.setState': { input: { id: number; stateId: number }; output: { story: StoryDetail | null } }

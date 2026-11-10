@@ -11,6 +11,7 @@ import {
   Badge,
   Button,
   Callout,
+  Link,
   Card,
   Collapsible,
   EmptyState,
@@ -167,6 +168,11 @@ function adoptViews(value: unknown): void {
   if (!edited && activeView().query !== before.query) resetSearch()
 }
 const managingViews = atom(false)
+const confirmingDelete = atom<string | null>(null)
+const searchHelp = atom(false)
+const queryError = atom<string | null>(null)
+const nextPage = atom<string | null>(null)
+const loadingMore = atom(false)
 const stories = atom<StorySummary[] | null>(null)
 const total = atom(0)
 const loadingList = atom(false)
@@ -327,7 +333,13 @@ function afterWrite(id: number, answer: { story: StoryDetail | null }, done: str
 }
 
 function savedViews(): readonly SavedView[] {
-  return read(views) ?? DEFAULT_VIEWS
+  const list = read(views)
+  return list && list.length > 0 ? list : DEFAULT_VIEWS
+}
+
+function nameTaken(name: string, except: string | null): boolean {
+  const wanted = name.trim().toLowerCase()
+  return savedViews().some((v) => v.id !== except && v.name.trim().toLowerCase() === wanted)
 }
 
 function activeView(): SavedView {
@@ -355,14 +367,14 @@ function searchEdited(): boolean {
 function saveSearchToView(): void {
   const id = activeView().id
   const query = read(searchQuery).trim()
-  if (!query) return
+  if (!query || read(queryError)) return
   setViews(savedViews().map((v) => (v.id === id ? { ...v, query } : v)))
 }
 
 function saveNewView(): void {
   const name = read(newViewName)?.trim()
   const query = read(searchQuery).trim()
-  if (!name || !query) return
+  if (!name || !query || nameTaken(name, null) || read(queryError)) return
   set(newViewName, null)
   const id = `v-${Date.now().toString(36)}`
   setViews([...savedViews(), { id, name, query }])
@@ -372,7 +384,7 @@ function saveNewView(): void {
 function renameView(): void {
   const form = read(renaming)
   const name = form?.name.trim()
-  if (!form || !name) return
+  if (!form || !name || nameTaken(name, form.id)) return
   set(renaming, null)
   setViews(savedViews().map((v) => (v.id === form.id ? { ...v, name } : v)))
 }
@@ -380,10 +392,10 @@ function renameView(): void {
 function deleteView(id: string): void {
   const wasActive = activeView().id === id
   const list = savedViews().filter((v) => v.id !== id)
-  if (list.length === 0) return
+  set(confirmingDelete, null)
   if (read(renaming)?.id === id) set(renaming, null)
   setViews(list)
-  if (wasActive) showView(list[0].id)
+  if (wasActive) showView(savedViews()[0].id)
 }
 
 function moveView(id: string, by: -1 | 1): void {
@@ -395,21 +407,73 @@ function moveView(id: string, by: -1 | 1): void {
   setViews(list)
 }
 
+function appliedQuery(): string {
+  return read(searchQuery).trim() || activeView().query
+}
+
 async function loadStories(): Promise<void> {
   if (!read(connection)?.configured) return
   const current = listCalls.take()
   set(loadingList, true)
   try {
-    const answer = await request('shortcut.stories', { query: read(searchQuery).trim() || activeView().query })
+    const answer = await request('shortcut.stories', { query: appliedQuery() })
     if (!current()) return
     set(stories, answer.stories)
     set(total, answer.total)
+    set(nextPage, answer.next ?? null)
+    set(queryError, null)
     listError.clear()
   } catch (e) {
-    if (current()) listError.show(errorText(e))
+    if (!current()) return
+    const { code, message } = readErrorCode(e)
+    if (code === 'invalid_query') {
+      set(queryError, message)
+      set(stories, null)
+      set(nextPage, null)
+      listError.clear()
+    } else {
+      listError.show(errorText(e))
+    }
   } finally {
     if (current()) set(loadingList, false)
   }
+}
+
+async function loadMoreStories(): Promise<void> {
+  const next = read(nextPage)
+  if (!next || read(loadingMore)) return
+  const current = listCalls.watch()
+  set(loadingMore, true)
+  try {
+    const answer = await request('shortcut.stories', { query: appliedQuery(), next })
+    if (!current()) return
+    update(stories, (list) => {
+      const seen = new Set((list ?? []).map((s) => s.id))
+      return [...(list ?? []), ...answer.stories.filter((s) => !seen.has(s.id))]
+    })
+    set(total, answer.total)
+    set(nextPage, answer.next ?? null)
+  } catch (e) {
+    if (current()) listError.show(errorText(e))
+  } finally {
+    set(loadingMore, false)
+  }
+}
+
+function runExample(query: string): void {
+  set(searchDraft, query)
+  set(searchQuery, query)
+  set(newViewName, null)
+  set(searchHelp, false)
+  void loadStories()
+}
+
+function copyViewSearch(view: SavedView): void {
+  at('top', null)
+  void request('shortcut.copy', { text: view.query }).then(
+    () => say(`Copied the search of ${view.name}.`),
+    showError
+  )
 }
 
 const workspaceStoryCalls = latest()
@@ -1363,21 +1427,44 @@ function CollapseAllButton({ keys }: { keys: string[] }) {
   )
 }
 
+const SEARCH_EXAMPLES = [
+  'owner:{me} is:started',
+  'owner:{me} is:blocked',
+  'requester:{me} !is:done !is:archived',
+  'type:bug !is:done !is:archived'
+]
+
+function SearchHelp() {
+  const mention = read(connection)?.user?.mentionName
+  return (
+    <Callout icon="info" title="Shortcut search">
+      <Stack gap="sm">
+        <Text size="xs">
+          {`Terms are combined with AND; there is no OR. ! negates a term and quotes keep words together, as in team:"Web" or state:"In Progress". {me} becomes ${mention ? `@${mention}` : 'your mention name'}.`}
+        </Text>
+        <Stack gap="xs" align="start">
+          {SEARCH_EXAMPLES.map((query) => (
+            <Button size="xs" variant="ghost" tooltip="Run this search" onPress={() => runExample(query)}>
+              {query}
+            </Button>
+          ))}
+        </Stack>
+        <Link onPress={() => openUrl(SEARCH_HELP_URL)}>All search operators</Link>
+      </Stack>
+    </Callout>
+  )
+}
+
+const SEARCH_HELP_URL = 'https://help.shortcut.com/hc/en-us/articles/360000046646'
+
 function StoryList() {
   const list = read(stories)
   const edited = searchEdited()
+  const pending = read(searchDraft).trim() !== read(searchQuery).trim()
+  const rejected = read(queryError)
   const groups = list && list.length > 0 ? groupStories(list) : []
   return (
     <Stack gap="md">
-      <Input
-        label="Search stories"
-        labelHidden
-        type="search"
-        placeholder="Shortcut search, then Enter"
-        value={read(searchDraft)}
-        onChange={(value) => set(searchDraft, value)}
-        onSubmit={submitSearch}
-      />
       <Stack gap="sm">
         <Row justify="between" align="center">
           <Select
@@ -1391,12 +1478,22 @@ function StoryList() {
             <IconButton
               size="xs"
               variant={read(managingViews) ? 'solid' : 'ghost'}
-              icon="settings"
+              icon="layers"
               label="Manage views"
               onPress={() => {
-                if (read(managingViews)) set(renaming, null)
+                if (read(managingViews)) {
+                  set(renaming, null)
+                  set(confirmingDelete, null)
+                }
                 update(managingViews, (open) => !open)
               }}
+            />
+            <IconButton
+              size="xs"
+              variant={read(searchHelp) ? 'solid' : 'ghost'}
+              icon="info"
+              label="Search help"
+              onPress={() => update(searchHelp, (open) => !open)}
             />
             {groups.length > 0 ? <CollapseAllButton keys={groups.map((g) => g.key)} /> : null}
             {read(loadingList) || read(busy) ? (
@@ -1406,43 +1503,75 @@ function StoryList() {
             )}
           </Row>
         </Row>
+        {read(managingViews) ? <ViewManager /> : null}
+        <Input
+          label="Search stories"
+          labelHidden
+          type="search"
+          placeholder="Shortcut search, then Enter"
+          invalid={Boolean(rejected) && !pending}
+          value={read(searchDraft)}
+          onChange={(value) => set(searchDraft, value)}
+          onSubmit={submitSearch}
+        />
+        {pending ? (
+          <Text muted size="xs">
+            Press Enter to search.
+          </Text>
+        ) : rejected ? (
+          <Text tone="danger" size="xs">
+            {`Shortcut rejected this search: ${rejected}`}
+          </Text>
+        ) : null}
+        {read(searchHelp) ? <SearchHelp /> : null}
         {edited ? (
           <Row gap="sm" align="center" justify="between" wrap>
             <Text muted size="xs">
-              Search edited
+              Unsaved changes
             </Text>
             <Row gap="xs" align="center">
-              <Button size="xs" variant="ghost" tooltip={`Save this search to ${activeView().name}`} onPress={saveSearchToView}>
-                Save
+              <Button size="xs" variant="ghost" disabled={Boolean(rejected)} tooltip={`Save this search to ${activeView().name}`} onPress={saveSearchToView}>
+                Update view
               </Button>
-              <Button size="xs" variant="ghost" onPress={() => update(newViewName, (name) => (name === null ? '' : null))}>
-                Save as new
+              <Button
+                size="xs"
+                variant="ghost"
+                disabled={Boolean(rejected)}
+                tooltip="Save this search as a new view"
+                onPress={() => update(newViewName, (name) => (name === null ? '' : null))}
+              >
+                Save as new view
               </Button>
               <Button size="xs" variant="ghost" tooltip={`Go back to ${activeView().name}`} onPress={resetSearch}>
-                Reset
+                Discard
               </Button>
             </Row>
           </Row>
         ) : null}
-        {read(managingViews) ? <ViewManager /> : null}
-        {edited && read(newViewName) !== null ? (
+        {edited && !rejected && read(newViewName) !== null ? (
           <ViewForm
             label="New view name"
             placeholder="Name the new view"
             name={read(newViewName) ?? ''}
+            taken={nameTaken(read(newViewName) ?? '', null)}
             onChange={(name) => set(newViewName, name)}
             onSave={saveNewView}
             onCancel={() => set(newViewName, null)}
           />
         ) : null}
-        {read(loadingList) && !list ? <Spinner label="Loading stories" /> : null}
+      </Stack>
+      <Stack gap="sm">
+        {read(loadingList) && !list && !rejected ? <Spinner label="Loading stories" /> : null}
+        {rejected && !list ? (
+          <EmptyState icon="warning" title="Shortcut couldn't run this search" description="Fix the search and press Enter, or discard it." />
+        ) : null}
         {list && list.length === 0 ? (
           <EmptyState icon="flag" title="No stories" description="Nothing matches this search." />
         ) : null}
         {groups.length > 0
           ? groups.map((group) => (
               <Collapsible
-                title={`${group.stories.length} · ${group.title}`}
+                title={`${group.title} · ${group.stories.length}`}
                 open={!read(collapsedEpics).includes(group.key)}
                 onChange={(open) =>
                   update(collapsedEpics, (keys) => (open ? keys.filter((k) => k !== group.key) : [...keys.filter((k) => k !== group.key), group.key]))
@@ -1453,9 +1582,16 @@ function StoryList() {
             ))
           : null}
         {list && list.length > 0 ? (
-          <Text muted size="xs">
-            {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
-          </Text>
+          <Row gap="sm" align="center" justify="between">
+            <Text muted size="xs">
+              {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
+            </Text>
+            {read(nextPage) ? (
+              <Button size="xs" variant="ghost" disabled={read(loadingMore)} onPress={loadMoreStories}>
+                {read(loadingMore) ? 'Loading…' : 'Show more'}
+              </Button>
+            ) : null}
+          </Row>
         ) : null}
       </Stack>
     </Stack>
@@ -1465,53 +1601,70 @@ function StoryList() {
 function ViewManager() {
   const list = savedViews()
   const editing = read(renaming)
+  const active = activeView().id
   return (
     <Card title="Views">
-      <Stack gap="sm">
+      <Stack gap="md">
         {list.map((v, i) =>
           v.id === editing?.id ? (
             <ViewForm
               label="View name"
               placeholder="View name"
               name={editing.name}
+              taken={nameTaken(editing.name, v.id)}
               onChange={(name) => set(renaming, { id: v.id, name })}
               onSave={renameView}
               onCancel={() => set(renaming, null)}
             />
           ) : (
-            <Row gap="sm" align="center" justify="between">
-              <Stack gap="xs">
-                <Text size="sm" weight={v.id === activeView().id ? 'semibold' : 'regular'} truncate>
+            <Stack gap="xs">
+              <Row gap="sm" align="center" justify="between">
+                <Text size="sm" weight={v.id === active ? 'semibold' : 'regular'} truncate>
                   {v.name}
                 </Text>
-                <Text muted size="xs" truncate>
-                  {v.query}
-                </Text>
-              </Stack>
-              <Row gap="xs" align="center">
-                <IconButton size="xs" variant="ghost" icon="collapse" label={`Move ${v.name} up`} tooltip="Move up" disabled={i === 0} onPress={() => moveView(v.id, -1)} />
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  icon="expand"
-                  label={`Move ${v.name} down`}
-                  tooltip="Move down"
-                  disabled={i === list.length - 1}
-                  onPress={() => moveView(v.id, 1)}
-                />
-                <IconButton size="xs" variant="ghost" icon="edit" label={`Rename ${v.name}`} tooltip="Rename" onPress={() => set(renaming, { id: v.id, name: v.name })} />
-                <IconButton
-                  size="xs"
-                  variant="ghost"
-                  tone="danger"
-                  icon="delete"
-                  label={`Delete ${v.name}`}
-                  tooltip={list.length === 1 ? 'The last view cannot be deleted' : 'Delete'}
-                  disabled={list.length === 1}
-                  onPress={() => deleteView(v.id)}
-                />
+                {read(confirmingDelete) === v.id ? (
+                  <Row gap="xs" align="center">
+                    <Button size="xs" variant="solid" tone="danger" onPress={() => deleteView(v.id)}>
+                      Delete
+                    </Button>
+                    <Button size="xs" variant="ghost" onPress={() => set(confirmingDelete, null)}>
+                      Keep
+                    </Button>
+                  </Row>
+                ) : (
+                  <Row gap="xs" align="center">
+                    {v.id === active && list.length > 1 ? (
+                      <IconButton size="xs" variant="ghost" icon="collapse" label={`Move ${v.name} up`} tooltip="Move up" disabled={i === 0} onPress={() => moveView(v.id, -1)} />
+                    ) : null}
+                    {v.id === active && list.length > 1 ? (
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        icon="expand"
+                        label={`Move ${v.name} down`}
+                        tooltip="Move down"
+                        disabled={i === list.length - 1}
+                        onPress={() => moveView(v.id, 1)}
+                      />
+                    ) : null}
+                    <IconButton size="xs" variant="ghost" icon="edit" label={`Rename ${v.name}`} tooltip="Rename" onPress={() => set(renaming, { id: v.id, name: v.name })} />
+                    <IconButton size="xs" variant="ghost" icon="copy" label={`Copy the search of ${v.name}`} tooltip="Copy search" onPress={() => copyViewSearch(v)} />
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      tone="danger"
+                      icon="delete"
+                      label={`Delete ${v.name}`}
+                      tooltip={list.length === 1 ? 'Delete, going back to the default view' : 'Delete'}
+                      onPress={() => set(confirmingDelete, v.id)}
+                    />
+                  </Row>
+                )}
               </Row>
-            </Row>
+              <Text muted size="xs">
+                {v.query}
+              </Text>
+            </Stack>
           )
         )}
       </Stack>
@@ -1519,15 +1672,30 @@ function ViewManager() {
   )
 }
 
-function ViewForm(props: { label: string; placeholder: string; name: string; onChange: (name: string) => void; onSave: () => void; onCancel: () => void }) {
+function ViewForm(props: {
+  label: string
+  placeholder: string
+  name: string
+  taken: boolean
+  onChange: (name: string) => void
+  onSave: () => void
+  onCancel: () => void
+}) {
   return (
-    <Row gap="sm" align="center">
-      <Input label={props.label} labelHidden placeholder={props.placeholder} maxLength={80} value={props.name} onChange={props.onChange} onSubmit={props.onSave} />
-      <Button size="sm" variant="solid" disabled={!props.name.trim()} onPress={props.onSave}>
-        Save
-      </Button>
-      <IconButton size="xs" variant="ghost" icon="close" label="Cancel" onPress={props.onCancel} />
-    </Row>
+    <Stack gap="xs">
+      <Row gap="sm" align="center">
+        <Input label={props.label} labelHidden placeholder={props.placeholder} maxLength={80} invalid={props.taken} value={props.name} onChange={props.onChange} onSubmit={props.onSave} />
+        <Button size="sm" variant="solid" disabled={!props.name.trim() || props.taken} onPress={props.onSave}>
+          Save
+        </Button>
+        <IconButton size="xs" variant="ghost" icon="close" label="Cancel" onPress={props.onCancel} />
+      </Row>
+      {props.taken ? (
+        <Text tone="danger" size="xs">
+          A view with this name already exists.
+        </Text>
+      ) : null}
+    </Stack>
   )
 }
 

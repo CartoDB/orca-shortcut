@@ -86,7 +86,9 @@ export class ShortcutError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly cli?: { code?: string; data?: Record<string, unknown> }
+    readonly cli?: { code?: string; data?: Record<string, unknown> },
+    readonly status?: number,
+    readonly body?: string
   ) {
     super(message)
     this.name = 'ShortcutError'
@@ -169,6 +171,18 @@ function transportError(method: string, path: string, error: unknown): ShortcutE
   return new ShortcutError('network', `${method} ${path}: ${error instanceof Error ? error.message : String(error)}`)
 }
 
+function rejectedQuery(error: unknown): ShortcutError | null {
+  if (!(error instanceof ShortcutError) || (error.status !== 400 && error.status !== 422)) return null
+  let message = error.body?.trim() ?? ''
+  try {
+    const parsed = JSON.parse(message) as { message?: unknown }
+    if (typeof parsed.message === 'string') message = parsed.message
+  } catch {
+    message = message.slice(0, 200)
+  }
+  return new ShortcutError('invalid_query', message || 'Shortcut rejected the search.')
+}
+
 const HTTP_ERROR_CODES: Record<number, string> = { 401: 'unauthorized', 403: 'forbidden', 404: 'not_found', 429: 'rate_limited' }
 const CACHE_MS = 5 * 60_000
 const OPEN_EPIC_PAGES = 4
@@ -213,8 +227,9 @@ export class ShortcutClient {
       throw transportError(method, path, error)
     }
     if (!response.ok) {
-      const detail = `${method} ${path}: HTTP ${response.status} ${(await response.text().catch(() => '')).slice(0, 300)}`
-      throw new ShortcutError(HTTP_ERROR_CODES[response.status] ?? 'http_error', detail)
+      const body = (await response.text().catch(() => '')).slice(0, 300)
+      const detail = `${method} ${path}: HTTP ${response.status} ${body}`
+      throw new ShortcutError(HTTP_ERROR_CODES[response.status] ?? 'http_error', detail, undefined, response.status, body)
     }
     if (response.status === 204) return undefined as T
     try {
@@ -313,15 +328,22 @@ export class ShortcutClient {
       .map(({ started, ...epic }) => epic)
   }
 
-  async searchStories(query: string, limit = 25): Promise<{ stories: StorySummary[]; total: number }> {
+  async searchStories(query: string, limit = 25, next?: string): Promise<{ stories: StorySummary[]; total: number; next: string | null }> {
     const params = new URLSearchParams({ query, page_size: String(Math.min(Math.max(limit, 1), 250)), detail: 'slim' })
+    if (next) params.set('next', next)
     const [result, states, members] = await Promise.all([
-      this.request<{ data: RawStory[]; total: number }>('GET', `/search/stories?${params}`),
+      this.request<{ data: RawStory[]; total: number; next?: string | null }>('GET', `/search/stories?${params}`).catch((error: unknown) => {
+        throw rejectedQuery(error) ?? error
+      }),
       this.states(),
       this.loadMembers()
     ])
     const epics = await this.epics(result.data)
-    return { stories: result.data.map((s) => this.summarize(s, states, members, epics)), total: result.total }
+    return {
+      stories: result.data.map((s) => this.summarize(s, states, members, epics)),
+      total: result.total,
+      next: result.next ? new URL(result.next, API_BASE).searchParams.get('next') : null
+    }
   }
 
   async getStory(id: number): Promise<StoryDetail> {

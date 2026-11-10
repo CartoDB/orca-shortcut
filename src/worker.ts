@@ -382,10 +382,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return status()
   }
 
-  handle('shortcut.stories', async ({ query }) => {
+  handle('shortcut.stories', async ({ query, next }) => {
     const [limit, q] = await Promise.all([orca.settings.get('limit'), expandQuery(query)])
-    if (!q) return { stories: [], total: 0 }
-    return (await client()).searchStories(q, typeof limit === 'number' ? limit : 25)
+    if (!q) return { stories: [], total: 0, next: null }
+    return (await client()).searchStories(q, typeof limit === 'number' ? limit : 25, next)
   })
 
   handle('shortcut.story', async ({ id, fresh }) => {

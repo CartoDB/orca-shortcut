@@ -65,6 +65,23 @@ test('the default query from the old setting saves nothing', async () => {
   await worker.deactivate()
 })
 
+test('a search Shortcut rejects reports its message as an invalid query', async () => {
+  const { worker } = await setup({ shortcut: { rejectSearch: 'Unknown operator: onwer' } })
+  await assert.rejects(worker.request('shortcut.stories', { query: 'onwer:bob' }), /\[shortcut:invalid_query\] Unknown operator: onwer/)
+  await worker.deactivate()
+})
+
+test('search results page with the token Shortcut returns', async () => {
+  const { worker, shortcut } = await setup({ shortcut: { paged: true } })
+  const first = await worker.request('shortcut.stories', { query: 'is:started' })
+  assert.equal(first.next, 'page-2')
+  const second = await worker.request('shortcut.stories', { query: 'is:started', next: first.next! })
+  assert.equal(second.next, null)
+  const last = shortcut.calls.filter((c) => c.path.startsWith('/search/stories')).at(-1)!
+  assert.equal(new URLSearchParams(last.path.split('?')[1]).get('next'), 'page-2')
+  await worker.deactivate()
+})
+
 test('my stories substitutes the mention name into the query', async () => {
   const { worker, shortcut } = await setup()
   const result = await worker.request('shortcut.stories', { query: 'owner:{me} !is:done !is:archived' })

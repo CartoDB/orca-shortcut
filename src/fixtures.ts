@@ -77,7 +77,7 @@ export interface Call {
   body: unknown
 }
 
-export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY; found?: (typeof RAW_STORY)[]; loseCommentAnswer?: true | number; failComment?: number; loseDeleteAnswer?: boolean } = {}) {
+export function fakeShortcut(options: { rejectSearch?: string; paged?: boolean; token?: string; story?: typeof RAW_STORY; found?: (typeof RAW_STORY)[]; loseCommentAnswer?: true | number; failComment?: number; loseDeleteAnswer?: boolean } = {}) {
   const calls: Call[] = []
   let story = { ...(options.story ?? RAW_STORY) }
   const json = (value: unknown, status = 200) =>
@@ -98,8 +98,12 @@ export function fakeShortcut(options: { token?: string; story?: typeof RAW_STORY
       return found ? json(found) : new Response('Not found', { status: 404 })
     }
     if (path.startsWith('/search/stories')) {
+      if (options.rejectSearch) return json({ message: options.rejectSearch }, 400)
       const data = options.found ?? [story]
-      return json({ data, total: data.length, next: null })
+      if (options.paged && !url.searchParams.get('next')) {
+        return json({ data, total: data.length * 2, next: `/api/v3/search/stories?query=x&next=page-2` })
+      }
+      return json({ data, total: options.paged ? data.length * 2 : data.length, next: null })
     }
     if (path.startsWith('/search/epics')) return json({ data: EPICS, total: EPICS.length, next: null })
     if (path === `/stories/${story.id}` && method === 'GET') return json(story)
