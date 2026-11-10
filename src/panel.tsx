@@ -178,7 +178,8 @@ function fillStoredMentionName(): void {
 }
 const managingViews = atom(false)
 const confirmingDelete = atom<string | null>(null)
-const queryError = atom<string | null>(null)
+const queryError = atom<{ query: string; message: string } | null>(null)
+const listQuery = atom<string | null>(null)
 const nextPage = atom<{ query: string; next: string } | null>(null)
 const loadingMore = atom(false)
 const stories = atom<StorySummary[] | null>(null)
@@ -372,17 +373,25 @@ function searchEdited(): boolean {
   return read(searchQuery).trim() !== activeView().query
 }
 
+function accountKnown(): boolean {
+  return Boolean(read(connection)?.user)
+}
+
+function searchSavable(): boolean {
+  return accountKnown() && !read(queryError) && read(searchDraft).trim() === read(searchQuery).trim()
+}
+
 function saveSearchToView(): void {
   const id = activeView().id
   const query = read(searchQuery).trim()
-  if (!query || read(queryError)) return
+  if (!query || !searchSavable()) return
   setViews(savedViews().map((v) => (v.id === id ? { ...v, query } : v)))
 }
 
 function saveNewView(): void {
   const name = read(newViewName)?.trim()
   const query = read(searchQuery).trim()
-  if (!name || !query || nameTaken(name, null) || read(queryError)) return
+  if (!name || !query || nameTaken(name, null) || !searchSavable()) return
   set(newViewName, null)
   const id = `v-${Date.now().toString(36)}`
   setViews([...savedViews(), { id, name, query }])
@@ -392,12 +401,13 @@ function saveNewView(): void {
 function renameView(): void {
   const form = read(renaming)
   const name = form?.name.trim()
-  if (!form || !name || nameTaken(name, form.id)) return
+  if (!form || !name || nameTaken(name, form.id) || !accountKnown()) return
   set(renaming, null)
   setViews(savedViews().map((v) => (v.id === form.id ? { ...v, name } : v)))
 }
 
 function deleteView(id: string): void {
+  if (!accountKnown()) return
   const wasActive = activeView().id === id
   const list = savedViews().filter((v) => v.id !== id)
   set(confirmingDelete, null)
@@ -407,6 +417,7 @@ function deleteView(id: string): void {
 }
 
 function moveView(id: string, by: -1 | 1): void {
+  if (!accountKnown()) return
   const list = [...savedViews()]
   const from = list.findIndex((v) => v.id === id)
   const to = from + by
@@ -419,31 +430,40 @@ function appliedQuery(): string {
   return read(searchQuery).trim() || activeView().query
 }
 
+function queryReady(query: string): boolean {
+  return Boolean(query) && (accountKnown() || !query.includes('{me}'))
+}
+
 async function loadStories(): Promise<void> {
   if (!read(connection)?.configured) return
   const query = appliedQuery()
   const current = listCalls.take()
+  const shown = query === read(listQuery) ? (read(stories)?.length ?? 0) : 0
   set(nextPage, null)
-  set(queryError, null)
-  if (!query) {
+  if (read(queryError)?.query !== query) set(queryError, null)
+  if (!queryReady(query)) {
     set(stories, null)
+    set(listQuery, null)
     set(loadingList, false)
     return
   }
   set(loadingList, true)
   try {
-    const answer = await request('shortcut.stories', { query })
+    const answer = await request('shortcut.stories', shown > 0 ? { query, size: shown } : { query })
     if (!current()) return
     set(stories, answer.stories)
+    set(listQuery, query)
     set(total, answer.total)
     set(nextPage, answer.next ? { query, next: answer.next } : null)
+    set(queryError, null)
     listError.clear()
   } catch (e) {
     if (!current()) return
     const { code, message } = readErrorCode(e)
     if (code === 'invalid_query') {
-      set(queryError, message)
+      set(queryError, { query, message })
       set(stories, null)
+      set(listQuery, null)
       listError.clear()
     } else {
       listError.show(errorText(e))
@@ -1448,7 +1468,8 @@ function StoryList() {
   const list = read(stories)
   const edited = searchEdited()
   const pending = read(searchDraft).trim() !== read(searchQuery).trim()
-  const rejected = read(queryError)
+  const rejected = read(queryError)?.message
+  const savable = searchSavable()
   const groups = list && list.length > 0 ? groupStories(list) : []
   return (
     <Stack gap="md">
@@ -1467,6 +1488,7 @@ function StoryList() {
               variant={read(managingViews) ? 'solid' : 'ghost'}
               icon="layers"
               label="Manage views"
+              disabled={!accountKnown()}
               onPress={() => {
                 if (read(managingViews)) {
                   set(renaming, null)
@@ -1483,7 +1505,7 @@ function StoryList() {
             )}
           </Row>
         </Row>
-        {read(managingViews) ? <ViewManager /> : null}
+        {read(managingViews) && accountKnown() ? <ViewManager /> : null}
         <Input
           label="Search stories"
           labelHidden
@@ -1509,13 +1531,13 @@ function StoryList() {
               Unsaved changes
             </Text>
             <Row gap="xs" align="center">
-              <Button size="xs" variant="ghost" disabled={Boolean(rejected)} tooltip={`Save this search to ${activeView().name}`} onPress={saveSearchToView}>
+              <Button size="xs" variant="ghost" disabled={!savable} tooltip={`Save this search to ${activeView().name}`} onPress={saveSearchToView}>
                 Update view
               </Button>
               <Button
                 size="xs"
                 variant="ghost"
-                disabled={Boolean(rejected)}
+                disabled={!savable}
                 tooltip="Save this search as a new view"
                 onPress={() => update(newViewName, (name) => (name === null ? '' : null))}
               >
@@ -1527,7 +1549,7 @@ function StoryList() {
             </Row>
           </Row>
         ) : null}
-        {edited && !rejected && read(newViewName) !== null ? (
+        {edited && savable && read(newViewName) !== null ? (
           <ViewForm
             label="New view name"
             placeholder="Name the new view"
@@ -1540,7 +1562,7 @@ function StoryList() {
         ) : null}
       </Stack>
       <Stack gap="sm">
-        {!list && !rejected && (read(loadingList) || !appliedQuery()) ? <Spinner label="Loading stories" /> : null}
+        {!list && !rejected && (read(loadingList) || !queryReady(appliedQuery())) ? <Spinner label="Loading stories" /> : null}
         {rejected && !list ? (
           <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
         ) : null}

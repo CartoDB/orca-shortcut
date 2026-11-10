@@ -78,6 +78,14 @@ test('a search Shortcut rejects reports its message as an invalid query', async 
   await worker.deactivate()
 })
 
+test('a reload asks for at least as many stories as are shown', async () => {
+  const { worker, shortcut } = await setup()
+  await worker.request('shortcut.stories', { query: 'is:started', size: 60 })
+  const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
+  assert.equal(new URLSearchParams(search.path.split('?')[1]).get('page_size'), '60')
+  await worker.deactivate()
+})
+
 test('search results page with the token Shortcut returns', async () => {
   const { worker, shortcut } = await setup({ shortcut: { paged: true } })
   const first = await worker.request('shortcut.stories', { query: 'is:started' })

@@ -955,6 +955,82 @@ test('the list waits with a spinner until Shortcut says who is connected', async
   await view.unmount()
 })
 
+test('views cannot be changed and {me} searches wait until Shortcut says who is connected', async () => {
+  const asked: unknown[] = []
+  const view = await mount(panel, {
+    host: testHost({
+      storage: { 'shortcut.views': [{ id: 'mine', name: 'Mine', query: 'owner:{me} is:started' }] },
+      requests: {
+        'shortcut.status': () => ({ configured: true, user: null }),
+        'shortcut.stories': (input) => {
+          asked.push(input)
+          return { stories: [SUMMARY], total: 1 }
+        }
+      }
+    })
+  })
+  assert.deepEqual(asked, [])
+  assert.equal(view.find({ label: 'Manage views' })!.disabled, true)
+  await view.type({ label: 'Search stories' }, 'is:blocked', { replace: true, submit: true })
+  assert.deepEqual(asked, [{ query: 'is:blocked' }])
+  assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
+  assert.equal(view.find({ type: 'Button', text: 'Save as new view' })!.disabled, true)
+  await view.unmount()
+})
+
+test('a reload keeps the pages already shown', async () => {
+  const asked: { query: string; next?: string; size?: number }[] = []
+  const second = { ...SUMMARY, id: 124, name: 'Second page story' }
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.stories': (input) => {
+          asked.push(input)
+          if (input.next) return { stories: [second], total: 3, next: null }
+          return input.size === 2 ? { stories: [SUMMARY, second], total: 3, next: 'page-3' } : { stories: [SUMMARY], total: 3, next: 'page-2' }
+        }
+      }
+    })
+  })
+  await view.press({ type: 'Button', text: 'Show more' })
+  await view.press({ label: 'Refresh' })
+  assert.deepEqual(asked.at(-1), { query: 'owner:ada !is:done !is:archived', size: 2 })
+  assert.ok(view.find({ type: 'ListItem', text: /^Second page story/ }))
+  assert.ok(view.find({ type: 'Button', text: 'Show more' }))
+  await view.unmount()
+})
+
+test('a rejected search stays unsavable when a reload of it fails', async () => {
+  let offline = false
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.stories': ({ query }) => {
+          if (offline) throw hostError('action_failed', tagErrorCode('network', 'fetch failed'))
+          if (query === 'onwer:bob') throw hostError('action_failed', tagErrorCode('invalid_query', 'Unknown operator'))
+          return { stories: [SUMMARY], total: 1 }
+        }
+      }
+    })
+  })
+  await view.type({ label: 'Search stories' }, 'onwer:bob', { replace: true, submit: true })
+  offline = true
+  await view.press({ label: 'Refresh' })
+  assert.ok(view.find({ text: /Shortcut rejected this search/ }))
+  assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
+  await view.unmount()
+})
+
+test('saving is off while the box holds text that has not been run', async () => {
+  const view = await mount(panel, { host: connectedHost([]) })
+  await view.type({ label: 'Search stories' }, 'is:blocked', { replace: true, submit: true })
+  assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, false)
+  await view.type({ label: 'Search stories' }, ' type:bug')
+  assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
+  assert.equal(view.find({ type: 'Button', text: 'Save as new view' })!.disabled, true)
+  await view.unmount()
+})
+
 test('views written elsewhere replace the panel copy and reset an unedited search', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
