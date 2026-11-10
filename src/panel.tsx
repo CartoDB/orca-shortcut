@@ -1462,11 +1462,6 @@ function ViewManager() {
             </Row>
           )
         )}
-        <Row justify="end">
-          <Button size="sm" variant="ghost" onPress={() => { set(viewForm, null); set(managingViews, false) }}>
-            Done
-          </Button>
-        </Row>
       </Stack>
     </Card>
   )

@@ -782,7 +782,7 @@ test('views are reordered, renamed and deleted from the view manager, but the la
   assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done' } })
   assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} !is:done')
   assert.equal(view.find({ label: 'Delete My active stories' })!.disabled, true)
-  await view.press({ type: 'Button', text: 'Done' })
+  await view.press({ label: 'Manage views' })
   assert.equal(view.find({ label: 'Rename My active stories' }), null)
   await view.unmount()
 })
