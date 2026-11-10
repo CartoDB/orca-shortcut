@@ -33,10 +33,6 @@
         "id": "shortcut.currentStory",
         "title": "Shortcut: open the story of this workspace",
         "when": "workspace"
-      },
-      {
-        "id": "shortcut.myStories",
-        "title": "Shortcut: stories in my first view"
       }
     ],
     "events": [

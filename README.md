@@ -12,7 +12,7 @@ Orca integrates Linear and Jira natively. Native Shortcut support is proposed in
 - **Workspace link:** the story for the workspace you're in comes from a manual link if there is one; otherwise from `sc-<id>` in the branch name (or the legacy `ch<id>` as its own path segment, like `user/ch123/fix`), unless Shortcut no longer has that story; otherwise from `sc-<id>` in the title of the workspace's current pull request, when Shortcut confirms the story. Other stories named in that pull request's title show as extras ("+1"). Any other workspace can be linked by hand from a story; branch names with `sc-<id>` are also the convention Shortcut's GitHub and GitLab integrations use to link branches and pull requests.
 - **Story updates:** change the workflow state, assign the story to yourself, add or remove owners, change the requester, move the story to another open epic, edit the description (refused if someone changed it in Shortcut meanwhile), and post comments such as a PR link, then edit or delete your own (an edit is refused if the comment changed in Shortcut meanwhile).
 - **Status bar:** shows the focused workspace's story and its state, refreshed every five minutes, when you switch workspaces, and when you change the story from the panel. Pressing it opens that story in the Shortcut panel (through the `orca` CLI; without it, it prints the story's title and URL); a story with an unsaved edit or comment stays open until you save or cancel it.
-- **Commands:** "Shortcut: open the story of this workspace" and "Shortcut: stories in my first view".
+- **Command:** "Shortcut: open the story of this workspace".
 
 ## Install
 

@@ -706,12 +706,4 @@ export default function activate(orca: OrcaWorkerApi): void {
     const also = linked.otherStoryIds?.length ? `\nAlso: ${storyRefs(linked.otherStoryIds)}` : ''
     return `${storyLine(story)}\n${story.url}${also}`
   })
-
-  orca.commands.register('shortcut.myStories', async () => {
-    if (!(await hasToken())) return CONNECT_FIRST
-    const view = (parseViews(await orca.storage.get(VIEWS_KEY).catch(() => null)) ?? DEFAULT_VIEWS)[0]
-    const { stories, total } = await (await client()).searchStories(await expandQuery(view.query), 20)
-    if (stories.length === 0) return `${view.name}: no stories.`
-    return [`${view.name}: ${total} ${total === 1 ? 'story' : 'stories'}`, ...stories.map(storyLine)].join('\n')
-  })
 }

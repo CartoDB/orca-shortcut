@@ -35,7 +35,7 @@ async function setup(options: { secrets?: Record<string, string>; storage?: Reco
   const worker = await mountWorker(main, {
     host,
     events: ['workspace.changed'],
-    commands: ['shortcut.currentStory', 'shortcut.myStories']
+    commands: ['shortcut.currentStory']
   })
   return { worker, host, shortcut, orcaCalls }
 }
@@ -62,15 +62,6 @@ test('the default query from the old setting saves nothing', async () => {
   const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} !is:done !is:archived' } })
   await new Promise((resolve) => setTimeout(resolve, 20))
   assert.equal(host.data().storage['shortcut.views'], undefined)
-  await worker.deactivate()
-})
-
-test('the stories command lists the first saved view', async () => {
-  const views = [{ id: 'v1', name: 'Requested', query: 'requester:{me}' }]
-  const { worker, shortcut } = await setup({ storage: { 'shortcut.views': views as never } })
-  assert.match(String(await worker.command('shortcut.myStories')), /^Requested: 1 story\n/)
-  const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
-  assert.equal(new URLSearchParams(search.path.split('?')[1]).get('query'), 'requester:ada')
   await worker.deactivate()
 })
 
