@@ -15,7 +15,7 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { OPEN_REQUEST_KEY, readErrorCode, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { DEFAULT_VIEWS, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, type SavedView, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -23,7 +23,6 @@ const TOKEN = 'apiToken'
 const LINKS = 'links'
 const IGNORED = 'ignoredMatches'
 const STATUS_ITEM = 'story'
-const DEFAULT_MINE_QUERY = 'owner:{me} !is:done !is:archived'
 const STATUS_REFRESH_MS = 5 * 60_000
 const WORKTREE_CACHE_MS = 15_000
 const PROJECT_CACHE_MS = 30_000
@@ -321,9 +320,28 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  async function mineQuery(): Promise<string> {
-    const template = (await stringSetting(orca, 'mineQuery')) ?? DEFAULT_MINE_QUERY
-    return template.replace(/\{me\}/g, (await me()).mentionName)
+  async function expandQuery(template: string): Promise<string> {
+    const query = template.trim()
+    if (!query.includes('{me}')) return query
+    const name = (await me()).mentionName
+    return query.replace(/\{me\}/g, name)
+  }
+
+  async function starterViews(): Promise<SavedView[]> {
+    const personal = [...DEFAULT_VIEWS, { id: 'requested', name: 'Requested by me', query: 'requester:{me} !is:done !is:archived' }]
+    let teams: { id: string; name: string }[] = []
+    try {
+      teams = await (await client()).memberTeams((await me()).id)
+    } catch (error) {
+      logError('load teams', error)
+    }
+    const team = teams
+      .filter((t) => !t.name.includes('"'))
+      .flatMap((t) => [
+        { id: `team-${t.id}-started`, name: `${t.name}: in progress`, query: `team:"${t.name}" is:started !is:done !is:archived` },
+        { id: `team-${t.id}-bugs`, name: `${t.name}: open bugs`, query: `team:"${t.name}" type:bug !is:done !is:archived` }
+      ])
+    return [...personal, ...team]
   }
 
   deactivate()
@@ -371,8 +389,10 @@ export default function activate(orca: OrcaWorkerApi): void {
     return status()
   }
 
-  handle('shortcut.stories', async ({ mode, query }) => {
-    const [limit, q] = await Promise.all([orca.settings.get('limit'), mode === 'mine' ? mineQuery() : Promise.resolve((query ?? '').trim())])
+  handle('shortcut.starterViews', async () => ({ views: await starterViews() }))
+
+  handle('shortcut.stories', async ({ query }) => {
+    const [limit, q] = await Promise.all([orca.settings.get('limit'), expandQuery(query)])
     if (!q) return { stories: [], total: 0 }
     return (await client()).searchStories(q, typeof limit === 'number' ? limit : 25)
   })
@@ -698,8 +718,9 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   orca.commands.register('shortcut.myStories', async () => {
     if (!(await hasToken())) return CONNECT_FIRST
-    const { stories, total } = await (await client()).searchStories(await mineQuery(), 20)
-    if (stories.length === 0) return 'No active Shortcut stories.'
-    return [`${total} active stories:`, ...stories.map(storyLine)].join('\n')
+    const view = (parseViews(await orca.storage.get(VIEWS_KEY).catch(() => null)) ?? DEFAULT_VIEWS)[0]
+    const { stories, total } = await (await client()).searchStories(await expandQuery(view.query), 20)
+    if (stories.length === 0) return `${view.name}: no stories.`
+    return [`${view.name}: ${total} ${total === 1 ? 'story' : 'stories'}`, ...stories.map(storyLine)].join('\n')
   })
 }

@@ -36,7 +36,7 @@
       },
       {
         "id": "shortcut.myStories",
-        "title": "Shortcut: my active stories"
+        "title": "Shortcut: stories in my first view"
       }
     ],
     "events": [
@@ -54,14 +54,6 @@
       }
     ],
     "settings": [
-      {
-        "key": "mineQuery",
-        "title": "\"My active stories\" query",
-        "description": "Shortcut search query for the default list. {me} becomes your mention name.",
-        "type": "string",
-        "default": "owner:{me} !is:done !is:archived",
-        "maxLength": 500
-      },
       {
         "key": "limit",
         "title": "Stories per list",

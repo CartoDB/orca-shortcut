@@ -30,7 +30,7 @@ async function setup(options: { secrets?: Record<string, string>; storage?: Reco
     capabilities: CAPABILITIES,
     secrets: options.secrets ?? { apiToken: 'good-token' },
     storage: options.storage ?? {},
-    settings: { mineQuery: 'owner:{me} !is:done !is:archived', limit: 25, launchInstructions: '' }
+    settings: { limit: 25, launchInstructions: '' }
   })
   const worker = await mountWorker(main, {
     host,
@@ -51,9 +51,33 @@ test('connect validates the token before storing it', async () => {
   await worker.deactivate()
 })
 
+test('starter views include a view per team the person is on', async () => {
+  const { worker } = await setup()
+  const { views } = await worker.request('shortcut.starterViews')
+  assert.deepEqual(
+    views.map((v) => [v.name, v.query]),
+    [
+      ['My active stories', 'owner:{me} !is:done !is:archived'],
+      ['Requested by me', 'requester:{me} !is:done !is:archived'],
+      ['Web: in progress', 'team:"Web" is:started !is:done !is:archived'],
+      ['Web: open bugs', 'team:"Web" type:bug !is:done !is:archived']
+    ]
+  )
+  await worker.deactivate()
+})
+
+test('the stories command lists the first saved view', async () => {
+  const views = [{ id: 'v1', name: 'Requested', query: 'requester:{me}' }]
+  const { worker, shortcut } = await setup({ storage: { 'shortcut.views': views as never } })
+  assert.match(String(await worker.command('shortcut.myStories')), /^Requested: 1 story\n/)
+  const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
+  assert.equal(new URLSearchParams(search.path.split('?')[1]).get('query'), 'requester:ada')
+  await worker.deactivate()
+})
+
 test('my stories substitutes the mention name into the query', async () => {
   const { worker, shortcut } = await setup()
-  const result = await worker.request('shortcut.stories', { mode: 'mine' })
+  const result = await worker.request('shortcut.stories', { query: 'owner:{me} !is:done !is:archived' })
   assert.equal(result.stories[0].id, 123)
   const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
   assert.equal(new URLSearchParams(search.path.split('?')[1]).get('query'), 'owner:ada !is:done !is:archived')

@@ -4,6 +4,23 @@ export type { StoryDetail, StoryEpic, StorySummary, WorkspaceMember }
 
 export const OPEN_STORY_KEY = 'shortcut.openStoryId'
 export const OPEN_REQUEST_KEY = 'shortcut.openRequest'
+export const VIEWS_KEY = 'shortcut.views'
+
+export interface SavedView {
+  id: string
+  name: string
+  query: string
+}
+
+export const DEFAULT_VIEWS: readonly SavedView[] = [{ id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done !is:archived' }]
+
+export function parseViews(value: unknown): SavedView[] | null {
+  if (!Array.isArray(value)) return null
+  const views = value.filter(
+    (v): v is SavedView => typeof v?.id === 'string' && typeof v.name === 'string' && typeof v.query === 'string' && Boolean(v.query.trim())
+  )
+  return views.length > 0 ? views : null
+}
 
 const CODE_TAG = /^\[shortcut:([a-z_]+)\] /
 
@@ -66,17 +83,16 @@ export interface FailedWorkspace {
   errorDetail: string
 }
 
-export type StoryListMode = 'mine' | 'search'
-
 declare module 'orca' {
   interface PluginRequests {
     'shortcut.status': { output: ConnectionStatus }
     'shortcut.connect': { input: { token: string }; output: ConnectionStatus }
     'shortcut.disconnect': { output: ConnectionStatus }
     'shortcut.stories': {
-      input: { mode: StoryListMode; query?: string }
+      input: { query: string }
       output: { stories: StorySummary[]; total: number }
     }
+    'shortcut.starterViews': { output: { views: SavedView[] } }
     'shortcut.story': { input: { id: number; fresh?: boolean }; output: StoryDetail }
     'shortcut.setState': { input: { id: number; stateId: number }; output: { story: StoryDetail | null } }
     'shortcut.assignToMe': { input: { id: number }; output: { story: StoryDetail | null } }

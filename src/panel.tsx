@@ -44,9 +44,13 @@ import { byName } from './cache'
 import { shortBranch, storyRefs, workspaceNameFor } from './context'
 import { CREATE_TIMEOUT_MS } from './limits'
 import {
+  DEFAULT_VIEWS,
   OPEN_REQUEST_KEY,
   OPEN_STORY_KEY,
+  parseViews,
   readErrorCode,
+  VIEWS_KEY,
+  type SavedView,
   type ConnectionStatus,
   type LinkedWorkspace,
   type OrcaProject,
@@ -128,6 +132,9 @@ const workspaceStory = atom<WorkspaceStory | null>(null)
 const collapsedEpics = atom<string[]>('shortcut.collapsedEpics', [], { persist: 'plugin' })
 const searchDraft = atom('')
 const searchQuery = atom('')
+const views = atom<SavedView[] | null>(VIEWS_KEY, null, { persist: 'storage' })
+const activeViewId = atom<string | null>('shortcut.activeView', null, { persist: 'plugin' })
+const viewForm = atom<{ id: string | null; name: string; query: string } | null>(null)
 const stories = atom<StorySummary[] | null>(null)
 const total = atom(0)
 const loadingList = atom(false)
@@ -287,13 +294,79 @@ function afterWrite(id: number, answer: { story: StoryDetail | null }, done: str
   )
 }
 
+function savedViews(): readonly SavedView[] {
+  return parseViews(read(views)) ?? DEFAULT_VIEWS
+}
+
+function activeView(): SavedView {
+  const list = savedViews()
+  return list.find((v) => v.id === read(activeViewId)) ?? list[0]
+}
+
+async function seedViews(): Promise<void> {
+  if (parseViews(read(views))) return
+  try {
+    const { views: starter } = await request('shortcut.starterViews')
+    if (!parseViews(read(views))) set(views, starter)
+  } catch {
+    return
+  }
+}
+
+function chooseView(id: string): void {
+  set(activeViewId, id)
+  set(viewForm, null)
+  void loadStories()
+}
+
+function writeViews(next: SavedView[], active: string): void {
+  set(views, next)
+  set(activeViewId, active)
+  set(viewForm, null)
+  if (read(searchQuery)) {
+    set(searchQuery, '')
+    set(searchDraft, '')
+  }
+  void loadStories()
+}
+
+function saveView(): void {
+  const form = read(viewForm)
+  if (!form) return
+  const name = form.name.trim()
+  const query = form.query.trim()
+  if (!name || !query) return
+  const list = [...savedViews()]
+  if (form.id === null) {
+    const id = `v-${Date.now().toString(36)}`
+    writeViews([...list, { id, name, query }], id)
+  } else {
+    writeViews(
+      list.map((v) => (v.id === form.id ? { ...v, name, query } : v)),
+      form.id
+    )
+  }
+}
+
+function deleteView(id: string): void {
+  const list = savedViews().filter((v) => v.id !== id)
+  if (list.length === 0) return
+  writeViews(list, list[0].id)
+}
+
+function makeFirstView(id: string): void {
+  const list = savedViews()
+  const view = list.find((v) => v.id === id)
+  if (!view) return
+  writeViews([view, ...list.filter((v) => v.id !== id)], id)
+}
+
 async function loadStories(): Promise<void> {
   if (!read(connection)?.configured) return
   const current = listCalls.take()
   set(loadingList, true)
   try {
-    const q = read(searchQuery).trim()
-    const answer = await request('shortcut.stories', q ? { mode: 'search', query: q } : { mode: 'mine' })
+    const answer = await request('shortcut.stories', { query: read(searchQuery).trim() || activeView().query })
     if (!current()) return
     set(stories, answer.stories)
     set(total, answer.total)
@@ -427,6 +500,7 @@ function afterStatus(status: ConnectionStatus): void {
   if (status.configured && !status.user) retryStatus()
   if (status.configured) {
     void loadStories()
+    void seedViews()
     void loadProjects()
     void loadWorkspaceStory()
     const remembered = read(openStoryId)
@@ -1260,8 +1334,34 @@ function StoryList() {
       />
       <Stack gap="sm">
         <Row justify="between" align="center">
-          <Heading level={3}>{searching ? `Results for ${clip(read(searchQuery), 200).text}` : 'My active stories'}</Heading>
+          {searching ? (
+            <Heading level={3}>{`Results for ${clip(read(searchQuery), 200).text}`}</Heading>
+          ) : (
+            <Select
+              label="View"
+              labelHidden
+              value={activeView().id}
+              options={savedViews().map((v) => ({ value: v.id, label: v.name }))}
+              onChange={chooseView}
+            />
+          )}
           <Row gap="xs" align="center">
+            {searching ? null : (
+              <IconButton
+                size="xs"
+                variant="ghost"
+                icon="edit"
+                label="Edit view"
+                onPress={() => set(viewForm, { id: activeView().id, name: activeView().name, query: activeView().query })}
+              />
+            )}
+            <IconButton
+              size="xs"
+              variant="ghost"
+              icon="add"
+              label={searching ? 'Save search as a view' : 'New view'}
+              onPress={() => set(viewForm, { id: null, name: '', query: read(searchQuery) })}
+            />
             {groups.length > 0 ? <CollapseAllButton keys={groups.map((g) => g.key)} /> : null}
             {read(loadingList) || read(busy) ? (
               <Spinner label="Loading" labelHidden />
@@ -1270,9 +1370,10 @@ function StoryList() {
             )}
           </Row>
         </Row>
+        {read(viewForm) ? <ViewForm /> : null}
         {read(loadingList) && !list ? <Spinner label="Loading stories" /> : null}
         {list && list.length === 0 ? (
-          <EmptyState icon="flag" title="No stories" description={searching ? 'Nothing matches.' : 'Nothing active is assigned to you.'} />
+          <EmptyState icon="flag" title="No stories" description={searching ? 'Nothing matches.' : 'No stories in this view.'} />
         ) : null}
         {groups.length > 0
           ? groups.map((group) => (
@@ -1294,6 +1395,53 @@ function StoryList() {
         ) : null}
       </Stack>
     </Stack>
+  )
+}
+
+function ViewForm() {
+  const form = read(viewForm)
+  if (!form) return null
+  const existing = form.id === null ? null : savedViews().findIndex((v) => v.id === form.id)
+  const edit = (patch: Partial<typeof form>) => update(viewForm, (f) => (f ? { ...f, ...patch } : f))
+  return (
+    <Card title={form.id === null ? 'New view' : 'Edit view'}>
+      <Stack gap="md">
+        <Stack gap="sm">
+          <Input label="Name" placeholder="My team's bugs" maxLength={80} value={form.name} onChange={(name) => edit({ name })} onSubmit={saveView} />
+          <Input
+            label="Shortcut search"
+            placeholder='team:"Web" type:bug !is:done'
+            maxLength={500}
+            value={form.query}
+            onChange={(query) => edit({ query })}
+            onSubmit={saveView}
+          />
+          <Text muted size="xs">
+            Shortcut search syntax. {'{me}'} is your mention name.
+          </Text>
+        </Stack>
+        <Row gap="sm" align="center" justify="between" wrap>
+          <Row gap="sm" align="center">
+            <Button size="sm" variant="solid" disabled={!form.name.trim() || !form.query.trim()} onPress={saveView}>
+              Save
+            </Button>
+            <Button size="sm" variant="ghost" onPress={() => set(viewForm, null)}>
+              Cancel
+            </Button>
+          </Row>
+          {form.id !== null && existing !== null && existing >= 0 ? (
+            <Row gap="xs" align="center">
+              {existing > 0 ? (
+                <IconButton size="xs" variant="ghost" icon="star" label="Make first" tooltip="Make this the first view" onPress={() => makeFirstView(form.id!)} />
+              ) : null}
+              {savedViews().length > 1 ? (
+                <IconButton size="xs" variant="ghost" tone="danger" icon="delete" label="Delete view" onPress={() => deleteView(form.id!)} />
+              ) : null}
+            </Row>
+          ) : null}
+        </Row>
+      </Stack>
+    </Card>
   )
 }
 

@@ -28,6 +28,13 @@ export default defineCheck({
     requests: {
       'shortcut.status': () => ({ configured: true, user: { id: 'u-me', mentionName: 'ada', name: 'Ada Lovelace' } }),
       'shortcut.stories': () => ({ stories, total: 3 }),
+      'shortcut.starterViews': () => ({
+        views: [
+          { id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done !is:archived' },
+          { id: 'requested', name: 'Requested by me', query: 'requester:{me} !is:done !is:archived' },
+          { id: 'team-web-started', name: 'Web: in progress', query: 'team:"Web" is:started !is:done !is:archived' }
+        ]
+      }),
       'shortcut.workspaceStory': () => ({ story: { storyId: 124, source: 'branch' as const } }),
       'shortcut.orcaProjects': () => ({ projects: [{ id: 'github:acme/api', name: 'api' }], currentProjectId: 'github:acme/api' })
     }

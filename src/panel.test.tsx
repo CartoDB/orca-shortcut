@@ -21,7 +21,7 @@ function connectedHost(
   options: {
     story?: typeof STORY
     workspaces?: { id: string; displayName: string; branch: string; source: 'link' | 'branch' }[]
-    storage?: Record<string, number>
+    storage?: NonNullable<Parameters<typeof mockHost>[0]>['storage']
     writesWithoutStory?: boolean
     failEdit?: string
     starting?: number[]
@@ -152,7 +152,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
   const view = await mount(panel, { host: connectedHost(asked) })
   await view.emit('workspace.changed', { context: { branch: 'ada/main-work', displayName: 'main work', terminals: [] } })
   assert.ok(view.find({ text: 'No Shortcut story linked' }))
-  assert.deepEqual(asked[0], { name: 'stories', input: { mode: 'mine' } })
+  assert.deepEqual(asked[0], { name: 'stories', input: { query: 'owner:{me} !is:done !is:archived' } })
 
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
@@ -498,7 +498,7 @@ test('switching workspaces opens the new workspace story from the list or the pr
   assert.ok(view.find({ text: 'Story 200' }), view.summary().join('; '))
   await switchTo(view, 'ws-c')
   await settle()
-  assert.ok(view.summary().includes('Heading "My active stories"'), view.summary().join('; '))
+  assert.ok(view.find({ label: 'View' }), view.summary().join('; '))
   await view.unmount()
 })
 
@@ -517,7 +517,7 @@ test('following workspaces can be turned off', async () => {
   await switchTo(view, 'ws-c')
   await switchTo(view, 'ws-b')
   await settle()
-  assert.ok(view.summary().includes('Heading "My active stories"'), view.summary().join('; '))
+  assert.ok(view.find({ label: 'View' }), view.summary().join('; '))
   await view.unmount()
 })
 
@@ -701,15 +701,75 @@ test('your own comments can be edited and deleted; others cannot', async () => {
   await view.unmount()
 })
 
-test('the search box searches on Enter and clearing it returns to my active stories', async () => {
+const TWO_VIEWS = [
+  { id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done' },
+  { id: 'bugs', name: 'Web bugs', query: 'team:"Web" type:bug' }
+]
+
+test('starter views are saved on first load and the list follows the chosen view', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.starterViews': () => ({ views: TWO_VIEWS }),
+        'shortcut.stories': (input) => {
+          asked.push({ name: 'stories', input })
+          return { stories: [SUMMARY], total: 1 }
+        }
+      }
+    })
+  })
+  assert.deepEqual(view.persisted.storage['shortcut.views'], TWO_VIEWS)
+  await view.select({ label: 'View' }, 'bugs')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'team:"Web" type:bug' } })
+  assert.equal(view.persisted.plugin['shortcut.activeView'], 'bugs')
+  await view.unmount()
+})
+
+test('a search can be saved as a view', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': TWO_VIEWS } }) })
+  await view.type({ label: 'Search stories' }, 'is:blocked', { submit: true })
+  await view.press({ label: 'Save search as a view' })
+  await view.type({ label: 'Name' }, 'Blocked')
+  await view.press({ type: 'Button', text: 'Save' })
+  const saved = view.persisted.storage['shortcut.views'] as { id: string; name: string; query: string }[]
+  assert.deepEqual(saved.map((v) => [v.name, v.query]).at(-1), ['Blocked', 'is:blocked'])
+  assert.equal(view.persisted.plugin['shortcut.activeView'], saved.at(-1)!.id)
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'is:blocked' } })
+  assert.ok(view.find({ label: 'View' }), view.summary().join('; '))
+  assert.equal(view.find({ label: 'Name' }), null)
+  await view.unmount()
+})
+
+test('a view can be edited, moved first and deleted, but the last one stays', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': TWO_VIEWS } }) })
+  await view.select({ label: 'View' }, 'bugs')
+  await view.press({ label: 'Edit view' })
+  await view.type({ label: 'Shortcut search' }, 'team:"Web" type:bug !is:done', { replace: true, submit: true })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'team:"Web" type:bug !is:done' } })
+  await view.press({ label: 'Edit view' })
+  await view.press({ label: 'Make first' })
+  assert.deepEqual((view.persisted.storage['shortcut.views'] as { id: string }[]).map((v) => v.id), ['bugs', 'mine'])
+  await view.press({ label: 'Edit view' })
+  await view.press({ label: 'Delete view' })
+  assert.deepEqual((view.persisted.storage['shortcut.views'] as { id: string }[]).map((v) => v.id), ['mine'])
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done' } })
+  await view.press({ label: 'Edit view' })
+  assert.equal(view.find({ label: 'Delete view' }), null)
+  await view.unmount()
+})
+
+test('the search box searches on Enter and clearing it returns to the view', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  assert.ok(view.summary().some((line) => line === 'Heading "My active stories"'), view.summary().join('; '))
+  assert.ok(view.find({ label: 'View' }), view.summary().join('; '))
   await view.type({ label: 'Search stories' }, 'is:started team:infra', { submit: true })
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { mode: 'search', query: 'is:started team:infra' } })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'is:started team:infra' } })
   assert.ok(view.summary().some((line) => line === 'Heading "Results for is:started team:infra"'))
   await view.type({ label: 'Search stories' }, '', { replace: true })
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { mode: 'mine' } })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done !is:archived' } })
   assert.equal(view.find({ label: 'Stories' }), null)
   assert.equal(view.find({ label: 'Group by epic' }), null)
   await view.unmount()
