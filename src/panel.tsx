@@ -179,7 +179,7 @@ function fillStoredMentionName(): void {
 const managingViews = atom(false)
 const confirmingDelete = atom<string | null>(null)
 const queryError = atom<string | null>(null)
-const nextPage = atom<string | null>(null)
+const nextPage = atom<{ query: string; next: string } | null>(null)
 const loadingMore = atom(false)
 const stories = atom<StorySummary[] | null>(null)
 const total = atom(0)
@@ -420,16 +420,23 @@ function appliedQuery(): string {
 }
 
 async function loadStories(): Promise<void> {
-  if (!read(connection)?.configured || !appliedQuery()) return
+  if (!read(connection)?.configured) return
+  const query = appliedQuery()
   const current = listCalls.take()
+  set(nextPage, null)
+  set(queryError, null)
+  if (!query) {
+    set(stories, null)
+    set(loadingList, false)
+    return
+  }
   set(loadingList, true)
   try {
-    const answer = await request('shortcut.stories', { query: appliedQuery() })
+    const answer = await request('shortcut.stories', { query })
     if (!current()) return
     set(stories, answer.stories)
     set(total, answer.total)
-    set(nextPage, answer.next ?? null)
-    set(queryError, null)
+    set(nextPage, answer.next ? { query, next: answer.next } : null)
     listError.clear()
   } catch (e) {
     if (!current()) return
@@ -437,7 +444,6 @@ async function loadStories(): Promise<void> {
     if (code === 'invalid_query') {
       set(queryError, message)
       set(stories, null)
-      set(nextPage, null)
       listError.clear()
     } else {
       listError.show(errorText(e))
@@ -448,19 +454,19 @@ async function loadStories(): Promise<void> {
 }
 
 async function loadMoreStories(): Promise<void> {
-  const next = read(nextPage)
-  if (!next || read(loadingMore)) return
+  const page = read(nextPage)
+  if (!page || read(loadingMore) || read(loadingList)) return
   const current = listCalls.watch()
   set(loadingMore, true)
   try {
-    const answer = await request('shortcut.stories', { query: appliedQuery(), next })
+    const answer = await request('shortcut.stories', page)
     if (!current()) return
     update(stories, (list) => {
       const seen = new Set((list ?? []).map((s) => s.id))
       return [...(list ?? []), ...answer.stories.filter((s) => !seen.has(s.id))]
     })
     set(total, answer.total)
-    set(nextPage, answer.next ?? null)
+    set(nextPage, answer.next ? { query: page.query, next: answer.next } : null)
   } catch (e) {
     if (current()) listError.show(errorText(e))
   } finally {
@@ -592,15 +598,18 @@ function retryStatus(): void {
 
 function afterStatus(status: ConnectionStatus): void {
   stopStatusRetry()
-  const edited = searchEdited()
+  const previous = read(connection)
+  const switched = !previous?.configured || Boolean(previous.user && status.user && previous.user.id !== status.user.id)
+  const keepSearch = !switched && searchEdited()
+  const typing = !switched && read(searchDraft).trim() !== read(searchQuery).trim()
   set(connection, status)
   if (status.errorCode) statusError.show(errorText({ code: status.errorCode, message: status.errorDetail }))
   else statusError.clear()
   if (status.configured && !status.user) retryStatus()
   if (status.configured) {
     fillStoredMentionName()
-    if (!edited) {
-      set(searchDraft, activeView().query)
+    if (!keepSearch) {
+      if (!typing) set(searchDraft, activeView().query)
       set(searchQuery, activeView().query)
     }
     void loadStories()
@@ -1531,7 +1540,7 @@ function StoryList() {
         ) : null}
       </Stack>
       <Stack gap="sm">
-        {read(loadingList) && !list && !rejected ? <Spinner label="Loading stories" /> : null}
+        {!list && !rejected && (read(loadingList) || !appliedQuery()) ? <Spinner label="Loading stories" /> : null}
         {rejected && !list ? (
           <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
         ) : null}
@@ -1559,7 +1568,7 @@ function StoryList() {
               {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
             </Text>
             {read(nextPage) ? (
-              <Button size="xs" variant="ghost" disabled={read(loadingMore)} onPress={loadMoreStories}>
+              <Button size="xs" variant="ghost" disabled={read(loadingMore) || read(loadingList)} onPress={loadMoreStories}>
                 {read(loadingMore) ? 'Loading…' : 'Show more'}
               </Button>
             ) : null}

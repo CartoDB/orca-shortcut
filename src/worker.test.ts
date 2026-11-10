@@ -51,10 +51,17 @@ test('connect validates the token before storing it', async () => {
   await worker.deactivate()
 })
 
-test('a customised query from the old setting becomes the saved first view', async () => {
-  const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} is:started' } })
+test('a customised query from the old setting becomes the saved first view, even without a token', async () => {
+  const { worker, host } = await setup({ secrets: {}, settings: { mineQuery: 'owner:{me} is:started' } })
   await waitFor(() => host.data().storage['shortcut.views'] !== undefined)
-  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:ada is:started' }])
+  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' }])
+  await worker.deactivate()
+})
+
+test('the old setting is not copied again once views were saved, even if all were deleted', async () => {
+  const { worker, host } = await setup({ storage: { 'shortcut.views': [] as never }, settings: { mineQuery: 'owner:{me} is:started' } })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(host.data().storage['shortcut.views'], [])
   await worker.deactivate()
 })
 

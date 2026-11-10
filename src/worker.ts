@@ -15,7 +15,7 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { defaultViews, fillMentionName, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { defaultViews, OPEN_REQUEST_KEY, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -322,11 +322,10 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   async function migrateListQuery(): Promise<void> {
     const legacy = await stringSetting(orca, 'mineQuery')
-    if (!legacy || legacy === 'owner:{me} !is:done !is:archived' || parseViews(await orca.storage.get(VIEWS_KEY))) return
-    const query = legacy.includes('{me}') ? fillMentionName(legacy, (await me()).mentionName) : legacy
+    if (!legacy || legacy === 'owner:{me} !is:done !is:archived' || (await orca.storage.get(VIEWS_KEY)) != null) return
     await orca.storage.set(
       VIEWS_KEY,
-      defaultViews(null).map((v) => ({ ...v, query }))
+      defaultViews(null).map((v) => ({ ...v, query: legacy }))
     )
   }
 

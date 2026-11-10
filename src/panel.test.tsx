@@ -882,6 +882,79 @@ test('saved views written with {me} are rewritten with the mention name', async 
   await view.unmount()
 })
 
+test('connecting as another account after disconnecting loads that account\'s default view', async () => {
+  const asked: { query: string }[] = []
+  let user: { id: string; mentionName: string; name: string } | null = { id: 'u-me', mentionName: 'ada', name: 'Ada' }
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.status': () => ({ configured: user !== null, user }),
+        'shortcut.disconnect': () => {
+          user = null
+          return { configured: false, user: null }
+        },
+        'shortcut.connect': () => {
+          user = { id: 'u-bob', mentionName: 'bob', name: 'Bob' }
+          return { configured: true, user }
+        },
+        'shortcut.stories': (input) => {
+          asked.push(input)
+          return { stories: [SUMMARY], total: 1 }
+        }
+      }
+    })
+  })
+  assert.deepEqual(asked.at(-1), { query: 'owner:ada !is:done !is:archived' })
+  await view.press({ text: 'Disconnect' })
+  await view.type({ label: 'API token' }, 'bob-token')
+  await view.press({ text: 'Connect' })
+  assert.deepEqual(asked.at(-1), { query: 'owner:bob !is:done !is:archived' })
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:bob !is:done !is:archived')
+  assert.equal(view.find({ text: 'Unsaved changes' }), null)
+  await view.unmount()
+})
+
+test('a search that fails after a paged list drops the old page and the old rejection', async () => {
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.stories': ({ query }) => {
+          if (query === 'onwer:bob') throw hostError('action_failed', tagErrorCode('invalid_query', 'Unknown operator'))
+          if (query === 'offline') throw hostError('action_failed', tagErrorCode('network', 'fetch failed'))
+          return { stories: [SUMMARY], total: 2, next: 'page-2' }
+        }
+      }
+    })
+  })
+  assert.ok(view.find({ type: 'Button', text: 'Show more' }))
+  await view.type({ label: 'Search stories' }, 'offline', { replace: true, submit: true })
+  assert.equal(view.find({ type: 'Button', text: 'Show more' }), null)
+  await view.type({ label: 'Search stories' }, 'onwer:bob', { replace: true, submit: true })
+  assert.ok(view.find({ text: /Shortcut rejected this search/ }))
+  await view.type({ label: 'Search stories' }, 'offline', { replace: true, submit: true })
+  assert.equal(view.find({ text: /Shortcut rejected this search/ }), null)
+  assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, false)
+  await view.unmount()
+})
+
+test('the list waits with a spinner until Shortcut says who is connected', async () => {
+  const asked: unknown[] = []
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.status': () => ({ configured: true, user: null }),
+        'shortcut.stories': (input) => {
+          asked.push(input)
+          return { stories: [SUMMARY], total: 1 }
+        }
+      }
+    })
+  })
+  assert.deepEqual(asked, [])
+  assert.ok(view.find({ type: 'Spinner', label: 'Loading stories' }), view.summary().join('; '))
+  await view.unmount()
+})
+
 test('views written elsewhere replace the panel copy and reset an unedited search', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })

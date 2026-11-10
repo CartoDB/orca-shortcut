@@ -180,6 +180,7 @@ function rejectedQuery(error: unknown): ShortcutError | null {
   } catch {
     message = message.slice(0, 200)
   }
+  message = message.slice(0, 300)
   return new ShortcutError('invalid_query', message || 'Shortcut rejected the search.')
 }
 
@@ -227,8 +228,8 @@ export class ShortcutClient {
       throw transportError(method, path, error)
     }
     if (!response.ok) {
-      const body = (await response.text().catch(() => '')).slice(0, 300)
-      const detail = `${method} ${path}: HTTP ${response.status} ${body}`
+      const body = (await response.text().catch(() => '')).slice(0, 4000)
+      const detail = `${method} ${path}: HTTP ${response.status} ${body.slice(0, 300)}`
       throw new ShortcutError(HTTP_ERROR_CODES[response.status] ?? 'http_error', detail, undefined, response.status, body)
     }
     if (response.status === 204) return undefined as T

@@ -19,6 +19,17 @@ test('maps 403 to forbidden, not to a bad token', async () => {
   await assert.rejects(new ShortcutClient('t', fetchImpl).updateStory(1, { workflow_state_id: 2 }), (e: { code?: string }) => e.code === 'forbidden')
 })
 
+test('a rejected search reports Shortcut\'s message even when the body is long', async () => {
+  const body = JSON.stringify({ message: 'Unknown operator: onwer', errors: 'x'.repeat(1000) })
+  const { fetchImpl: base } = fakeShortcut()
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) =>
+    String(input).includes('/search/stories') ? new Response(body, { status: 400 }) : base(input, init)) as typeof fetch
+  await assert.rejects(
+    new ShortcutClient('good-token', fetchImpl).searchStories('onwer:bob'),
+    (e: unknown) => (e as { code?: string }).code === 'invalid_query' && (e as Error).message === 'Unknown operator: onwer'
+  )
+})
+
 test('sorts comments oldest first', async () => {
   const comments = [
     { id: 2, author_id: 'u-2', text: 'second', created_at: '2026-11-02T00:00:00Z' },
