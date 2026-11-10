@@ -828,16 +828,20 @@ test('a rejected search is shown at the box, replaces the list, and cannot be sa
   await view.unmount()
 })
 
-test('search help runs an example search', async () => {
-  const asked: { name: string; input: unknown }[] = []
-  const view = await mount(panel, { host: connectedHost(asked) })
+test("search help and an edited search with no results point to Shortcut's operator guide", async () => {
+  const view = await mount(panel, {
+    host: testHost({
+      requests: {
+        'shortcut.stories': ({ query }) => ({ stories: query === 'onwer:bob' ? [] : [SUMMARY], total: 1 })
+      }
+    })
+  })
   await view.press({ label: 'Search help' })
   assert.ok(view.find({ text: /@ada/ }))
-  await view.press({ type: 'Button', text: 'owner:{me} is:blocked' })
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} is:blocked' } })
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} is:blocked')
-  assert.ok(view.find({ text: 'Unsaved changes' }))
-  assert.equal(view.find({ type: 'Button', text: 'owner:{me} is:blocked' }), null)
+  assert.ok(view.find({ type: 'Link', text: 'Shortcut search operators' }))
+  assert.equal(view.find({ type: 'Link', text: "Check the search against Shortcut's operator guide" }), null)
+  await view.type({ label: 'Search stories' }, 'onwer:bob', { replace: true, submit: true })
+  assert.ok(view.find({ type: 'Link', text: "Check the search against Shortcut's operator guide" }))
   await view.unmount()
 })
 

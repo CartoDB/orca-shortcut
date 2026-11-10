@@ -460,14 +460,6 @@ async function loadMoreStories(): Promise<void> {
   }
 }
 
-function runExample(query: string): void {
-  set(searchDraft, query)
-  set(searchQuery, query)
-  set(newViewName, null)
-  set(searchHelp, false)
-  void loadStories()
-}
-
 function copyViewSearch(view: SavedView): void {
   at('top', null)
   void request('shortcut.copy', { text: view.query }).then(
@@ -1427,29 +1419,13 @@ function CollapseAllButton({ keys }: { keys: string[] }) {
   )
 }
 
-const SEARCH_EXAMPLES = [
-  'owner:{me} is:started',
-  'owner:{me} is:blocked',
-  'requester:{me} !is:done !is:archived',
-  'type:bug !is:done !is:archived'
-]
-
 function SearchHelp() {
   const mention = read(connection)?.user?.mentionName
   return (
     <Callout icon="info" title="Shortcut search">
       <Stack gap="sm">
-        <Text size="xs">
-          {`Terms are combined with AND; there is no OR. ! negates a term and quotes keep words together, as in team:"Web" or state:"In Progress". {me} becomes ${mention ? `@${mention}` : 'your mention name'}.`}
-        </Text>
-        <Stack gap="xs" align="start">
-          {SEARCH_EXAMPLES.map((query) => (
-            <Button size="xs" variant="ghost" tooltip="Run this search" onPress={() => runExample(query)}>
-              {query}
-            </Button>
-          ))}
-        </Stack>
-        <Link onPress={() => openUrl(SEARCH_HELP_URL)}>All search operators</Link>
+        <Text size="xs">{`Searches use Shortcut's search syntax. {me} becomes ${mention ? `@${mention}` : 'your mention name'}.`}</Text>
+        <Link onPress={() => openUrl(SEARCH_HELP_URL)}>Shortcut search operators</Link>
       </Stack>
     </Callout>
   )
@@ -1566,7 +1542,9 @@ function StoryList() {
           <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
         ) : null}
         {list && list.length === 0 ? (
-          <EmptyState icon="flag" title="No stories" description="Nothing matches this search." />
+          <EmptyState icon="flag" title="No stories" description="Nothing matches this search.">
+            {edited ? <Link onPress={() => openUrl(SEARCH_HELP_URL)}>Check the search against Shortcut's operator guide</Link> : null}
+          </EmptyState>
         ) : null}
         {groups.length > 0
           ? groups.map((group) => (
