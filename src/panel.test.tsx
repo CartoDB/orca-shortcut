@@ -277,6 +277,159 @@ test('a message appears next to the section whose action caused it, then fades',
   await view.unmount()
 })
 
+test('a state change and a comment show at once, and roll back when they fail', async () => {
+  let release!: () => void
+  let gate = new Promise<void>((resolve) => (release = resolve))
+  const host = testHost({
+    requests: {
+      'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+      'shortcut.story': () => STORY,
+      'shortcut.storyWorkspaces': () => ({ workspaces: [] }),
+      'shortcut.members': () => ({ members: [] }),
+      'shortcut.epics': () => ({ epics: [] }),
+      'shortcut.setState': async () => {
+        await gate
+        throw hostError('forbidden', 'HTTP 403')
+      },
+      'shortcut.comment': async () => {
+        await gate
+        throw hostError('forbidden', 'HTTP 403')
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.press({ type: 'Button', text: 'Ready' })
+  let during = false
+  setTimeout(() => {
+    during = Boolean(view.find({ type: 'Button', text: 'In Progress' })) && Boolean(view.find({ type: 'Spinner', label: 'Loading' }))
+    release()
+  }, 30)
+  await view.press({ type: 'ListItem', text: 'In Progress' })
+  assert.ok(during, 'the new state and a spinner show while the write runs')
+  assert.equal(view.find({ type: 'Spinner', label: 'Loading' }), null)
+  assert.ok(view.find({ type: 'Button', text: 'Ready' }), view.summary().join('; '))
+
+  gate = new Promise<void>((resolve) => (release = resolve))
+  await view.select({ label: 'Story content' }, 'comments')
+  await view.type({ label: 'Add a comment' }, 'Shipped')
+  let pending = false
+  setTimeout(() => {
+    pending = JSON.stringify(view.tree()).includes('Shipped') && view.valueOf({ label: 'Add a comment' }) === ''
+    release()
+  }, 30)
+  await view.press({ text: 'Post comment' })
+  assert.ok(pending, 'the comment shows while it posts')
+  assert.equal(view.valueOf({ label: 'Add a comment' }), 'Shipped')
+  assert.equal(view.findAll({ label: 'Delete comment' }).length, 0)
+  await view.unmount()
+})
+
+test('a search in progress shows a spinner over the old list', async () => {
+  let release: () => void = () => undefined
+  let gate: Promise<void> = Promise.resolve()
+  const host = testHost({
+    requests: {
+      'shortcut.stories': async () => {
+        await gate
+        return { stories: [SUMMARY], total: 1 }
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  assert.equal(view.find({ type: 'Spinner', label: 'Loading' }), null)
+  gate = new Promise<void>((resolve) => (release = resolve))
+  let spinning = false
+  setTimeout(() => {
+    spinning = Boolean(view.find({ type: 'Spinner', label: 'Loading' })) && Boolean(view.find({ type: 'ListItem', text: /^Fix token refresh/ }))
+    release()
+  }, 30)
+  await view.type({ label: 'Search stories' }, 'is:started', { submit: true })
+  assert.ok(spinning, 'the spinner shows while the old list stays')
+  assert.equal(view.find({ type: 'Spinner', label: 'Loading' }), null)
+  await view.unmount()
+})
+
+test('a status-bar request that lands before the connection check still opens its story', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const other = { ...STORY, id: 999, name: 'Other story', url: 'https://app.shortcut.com/acme/story/999' }
+  const host = testHost({
+    storage: { 'shortcut.openStoryId': 123 },
+    requests: {
+      'shortcut.status': async () => {
+        await gate
+        return { configured: true, user: { id: 'u-me', mentionName: 'ada', name: 'Ada' } }
+      },
+      'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+      'shortcut.story': ({ id }) => (id === 999 ? other : STORY),
+      'shortcut.storyWorkspaces': () => ({ workspaces: [] })
+    }
+  })
+  setTimeout(() => {
+    void storage.set('shortcut.openRequest', 999).then(() => setTimeout(release, 50))
+  }, 20)
+  const view = await mount(panel, { host })
+  await view.settled()
+  assert.ok(view.summary().includes('Heading "Other story"'), view.summary().join('; '))
+  await view.unmount()
+})
+
+test('a placeholder whose open is overtaken by a failing request goes back to the list', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const host = testHost({
+    requests: {
+      'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+      'shortcut.story': async ({ id }) => {
+        if (id === 999) throw hostError('http_error', 'HTTP 500')
+        await gate
+        return STORY
+      },
+      'shortcut.storyWorkspaces': () => ({ workspaces: [] })
+    }
+  })
+  const view = await mount(panel, { host })
+  setTimeout(() => {
+    void storage.set('shortcut.openRequest', 999).then(() => setTimeout(release, 50))
+  }, 20)
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.settled()
+  assert.equal(view.find({ type: 'Skeleton' }), null, view.summary().join('; '))
+  assert.ok(view.find({ type: 'ListItem', text: /^Fix token refresh/ }), view.summary().join('; '))
+  await view.unmount()
+})
+
+test('a workspace event during the placeholder does not match workspaces without the story code', async () => {
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  const codes: { branches: unknown[] }[] = []
+  const full = { ...STORY, branches: [{ name: 'ada/sc-123-x', url: 'https://github.com/a/b/tree/ada/sc-123-x' }] }
+  const host = testHost({
+    requests: {
+      'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+      'shortcut.story': async () => {
+        await gate
+        return full
+      },
+      'shortcut.storyWorkspaces': async ({ code }) => {
+        codes.push(code as { branches: unknown[] })
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        return { workspaces: [] }
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  setTimeout(() => {
+    void view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-x', displayName: 'x', branch: 'ada/sc-123-x', warning: null })
+    setTimeout(release, 30)
+  }, 20)
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.settled()
+  assert.ok(codes.length > 0 && codes.every((code) => code.branches.length === 1), JSON.stringify(codes))
+  await view.unmount()
+})
+
 test('a failed member or epic list can be retried', async () => {
   let fail = true
   const host = testHost({
@@ -562,28 +715,40 @@ test('the search box searches on Enter and clearing it returns to my active stor
   await view.unmount()
 })
 
-test('other stories cannot be opened while one is loading', async () => {
-  let releaseFirst: () => void = () => undefined
-  const firstGate = new Promise<void>((resolve) => (releaseFirst = resolve))
+test('a story shows at once from its list row while the rest loads', async () => {
+  let release: () => void = () => undefined
+  const gate = new Promise<void>((resolve) => (release = resolve))
+  let fail = false
   const host = testHost({
     requests: {
-      'shortcut.stories': () => ({ stories: [SUMMARY, { ...SUMMARY, id: 124, name: 'Second story' }], total: 2 }),
-      'shortcut.story': async ({ id }) => {
-        if (id === 123) await firstGate
-        return { ...STORY, id, name: id === 123 ? 'Fix token refresh' : 'Second story' }
-      }
+      'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+      'shortcut.story': async () => {
+        await gate
+        if (fail) throw hostError('http_error', 'HTTP 500')
+        return STORY
+      },
+      'shortcut.storyWorkspaces': () => ({ workspaces: [] })
     }
   })
   const view = await mount(panel, { host })
+  let during: string[] = []
   setTimeout(() => {
-    const second = view.find({ type: 'ListItem', text: /^Second story/ }) as { disabled?: boolean } | null
-    secondDisabled = second?.disabled ?? null
-    releaseFirst()
-  }, 50)
-  let secondDisabled: boolean | null = null
+    during = view.summary()
+    release()
+  }, 30)
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.equal(secondDisabled, true)
-  assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
+  assert.ok(during.includes('Heading "Fix token refresh"'), during.join('; '))
+  assert.ok(during.some((line) => line.includes('Spinner')), during.join('; '))
+  assert.ok(!during.some((line) => line.startsWith('Heading "Workspace')), during.join('; '))
+  assert.ok(JSON.stringify(view.tree()).includes('Tokens expire **early**.'))
+
+  await view.press({ text: '‹ Back' })
+  await view.settled()
+  assert.ok(view.find({ type: 'ListItem', text: /^Fix token refresh/ }), view.summary().join('; '))
+  fail = true
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  assert.ok(view.find({ type: 'ListItem', text: /^Fix token refresh/ }), view.summary().join('; '))
+  assert.ok(view.find({ text: /HTTP 500|went wrong|Shortcut/ }), view.summary().join('; '))
   await view.unmount()
 })
 
@@ -942,12 +1107,12 @@ test('opening a story from the status bar keeps an unsent comment and says so', 
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   await view.select({ label: 'Story content' }, 'comments')
   await view.type({ label: 'Add a comment' }, 'draft for 123')
-  await storage.set('shortcut.openStoryId', 999)
+  await storage.set('shortcut.openRequest', 999)
   await view.settled()
   assert.ok(view.find({ text: /Save or cancel your edit on sc-123, then open sc-999 again\./ }), view.summary().join('; '))
   assert.equal(view.valueOf({ label: 'Add a comment' }), 'draft for 123')
   await view.press({ text: '‹ Back' })
-  await storage.set('shortcut.openStoryId', 999)
+  await storage.set('shortcut.openRequest', 999)
   await view.settled()
   assert.ok(view.summary().some((line) => line === 'Heading "Other story"'), view.summary().join('; '))
   assert.equal(view.valueOf({ label: 'Add a comment' }), '')

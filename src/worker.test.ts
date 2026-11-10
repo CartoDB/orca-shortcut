@@ -371,6 +371,32 @@ test('the status bar shows the story state of the focused workspace', async () =
   await worker.deactivate()
 })
 
+test('opening a story also looks up the workspaces, ready for its workspace section', async () => {
+  const { worker, orcaCalls } = await setup()
+  await worker.request('shortcut.story', { id: 123 })
+  assert.ok(orcaCalls.some((args) => args[0] === 'worktree' && args[1] === 'list'))
+  await worker.deactivate()
+})
+
+test('the status bar names a linked story before its state arrives', async () => {
+  const { worker, host } = await setup({ storage: { links: { 'feature/x': { storyId: 123 } } } as never })
+  await worker.emit('workspace.changed', { context: { branch: 'feature/x', displayName: 'x', terminals: [] } })
+  const texts = host.callsOf('statusBar.update').map((call) => (call as { text?: string }).text)
+  assert.deepEqual(texts.slice(-2), ['sc-123', 'sc-123 · Ready'])
+  await worker.deactivate()
+})
+
+test("the status bar keeps a linked story's state while it refreshes after a write", async () => {
+  const { worker, host } = await setup({ storage: { links: { 'feature/x': { storyId: 123 } } } as never })
+  await worker.emit('workspace.changed', { context: { branch: 'feature/x', displayName: 'x', terminals: [] } })
+  const before = host.callsOf('statusBar.update').length
+  await worker.request('shortcut.setState', { id: 123, stateId: 502 })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  const texts = host.callsOf('statusBar.update').slice(before).map((call) => (call as { text?: string }).text)
+  assert.ok(texts.length > 0 && !texts.includes('sc-123'), JSON.stringify(texts))
+  await worker.deactivate()
+})
+
 test('a non-auth failure keeps the token and reports the error', async () => {
   const { worker, host } = await setup({ secrets: { apiToken: 'good-token' } })
   main.setFetch((async () => {
@@ -665,7 +691,7 @@ test('the status bar command opens the panel on the workspace story', async () =
   })
   await worker.emit('workspace.changed', { context: { branch: 'ada/sc-123-fix', displayName: 'x', terminals: [] } })
   assert.equal(await worker.command('shortcut.currentStory'), undefined)
-  assert.equal(host.data().storage['shortcut.openStoryId'], 123)
+  assert.equal(host.data().storage['shortcut.openRequest'], 123)
   assert.deepEqual(calls.at(-1), ['plugin', 'open', 'cartodb.shortcut-for-orca', '--panel', 'shortcut'])
   await worker.deactivate()
 })

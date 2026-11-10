@@ -15,7 +15,7 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { OPEN_STORY_KEY, readErrorCode, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { OPEN_REQUEST_KEY, readErrorCode, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -258,6 +258,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   let statusSeq = 0
   let statusStoryIds: number[] = []
+  let statusDrawn: number | null = null
 
   async function updateStatusBar(): Promise<void> {
     const seq = ++statusSeq
@@ -266,10 +267,25 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (seq !== statusSeq) return
       statusStoryIds = linked ? [linked.storyId, ...(linked.otherStoryIds ?? [])] : []
       if (!linked) {
+        statusDrawn = null
         await orca.host.call('statusBar.update', { id: STATUS_ITEM, visible: false })
         return
       }
       const label = `sc-${linked.storyId}`
+      const others = linked.otherStoryIds ?? []
+      const more = others.length ? ` +${others.length}` : ''
+      const alsoTip = others.length ? ` (also ${storyRefs(others)})` : ''
+      const draw = (story: StoryDetail | null) => {
+        statusDrawn = linked.storyId
+        return orca.host.call('statusBar.update', {
+          id: STATUS_ITEM,
+          visible: true,
+          text: story ? `${label} · ${story.stateName}${more}` : `${label}${more}`,
+          tooltip: (story ? `${label}: ${story.name}` : `${label} (Shortcut story)`) + alsoTip,
+          tone: story?.stateType === 'started' ? 'accent' : story?.stateType === 'done' ? 'success' : 'neutral'
+        })
+      }
+      if (!stories.peek(linked.storyId) && statusDrawn !== linked.storyId) await draw(null)
       let story: StoryDetail | null = null
       try {
         story = await stories.get(linked.storyId)
@@ -277,16 +293,7 @@ export default function activate(orca: OrcaWorkerApi): void {
         logError('status bar', error)
       }
       if (seq !== statusSeq) return
-      const others = linked.otherStoryIds ?? []
-      const more = others.length ? ` +${others.length}` : ''
-      const alsoTip = others.length ? ` (also ${storyRefs(others)})` : ''
-      await orca.host.call('statusBar.update', {
-        id: STATUS_ITEM,
-        visible: true,
-        text: story ? `${label} · ${story.stateName}${more}` : `${label}${more}`,
-        tooltip: (story ? `${label}: ${story.name}` : `${label} (Shortcut story)`) + alsoTip,
-        tone: story?.stateType === 'started' ? 'accent' : story?.stateType === 'done' ? 'success' : 'neutral'
-      })
+      await draw(story)
     } catch (error) {
       logError('status bar', error)
     }
@@ -324,6 +331,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (currentBranch) void updateStatusBar()
   }, STATUS_REFRESH_MS)
   refreshTimer.unref?.()
+  void hasToken()
+    .then((has) => (has ? client().then((c) => c.warm()) : undefined))
+    .catch(() => undefined)
 
   orca.events.on('workspace.changed', ({ context }) => {
     const next = context ? shortBranch(context.branch) : null
@@ -368,6 +378,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
 
   handle('shortcut.story', async ({ id, fresh }) => {
+    void worktrees.get().catch(() => undefined)
     const story = await stories.get(id, fresh ? 0 : JUST_FETCHED_MS)
     if (statusStoryIds.includes(id)) void updateStatusBar()
     return story
@@ -675,7 +686,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (!linked) return 'No Shortcut story is linked to this workspace.'
     try {
       await openOwnPanel(orcaRun)
-      await orca.storage.set(OPEN_STORY_KEY, linked.storyId)
+      await orca.storage.set(OPEN_REQUEST_KEY, linked.storyId)
       return undefined
     } catch (error) {
       logError('open panel', error)

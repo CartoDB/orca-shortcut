@@ -4,17 +4,20 @@ export interface TtlCache<T> {
   clear(): void
 }
 
-type Entry<T> = { at: number; value: Promise<T>; settled?: T }
+type Entry<T> = { value: Promise<T>; settled?: T; doneAt?: number }
 
 export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
   let entry: Entry<T> | null = null
   return {
     get(maxAgeMs = ms) {
-      if (!entry || Date.now() - entry.at > Math.min(ms, maxAgeMs)) {
-        const next: Entry<T> = { at: Date.now(), value: load() }
+      const limit = Math.min(ms, maxAgeMs)
+      const stale = !entry || limit === 0 || (entry.doneAt !== undefined && Date.now() - entry.doneAt > limit)
+      if (stale) {
+        const next: Entry<T> = { value: load() }
         next.value.then(
           (value) => {
             next.settled = value
+            next.doneAt = Date.now()
           },
           () => {
             if (entry === next) entry = null
@@ -22,10 +25,10 @@ export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
         )
         entry = next
       }
-      return entry.value
+      return entry!.value
     },
     peek() {
-      return entry && Date.now() - entry.at <= ms ? entry.settled : undefined
+      return entry?.doneAt !== undefined && Date.now() - entry.doneAt <= ms ? entry.settled : undefined
     },
     clear() {
       entry = null

@@ -26,6 +26,7 @@ import {
   Row,
   Select,
   Separator,
+  Skeleton,
   shell,
   Spinner,
   Stack,
@@ -43,6 +44,7 @@ import { byName } from './cache'
 import { shortBranch, storyRefs, workspaceNameFor } from './context'
 import { CREATE_TIMEOUT_MS } from './limits'
 import {
+  OPEN_REQUEST_KEY,
   OPEN_STORY_KEY,
   readErrorCode,
   type ConnectionStatus,
@@ -131,6 +133,7 @@ const total = atom(0)
 const loadingList = atom(false)
 
 const detail = atom<StoryDetail | null>(null)
+const previewing = atom<number | null>(null)
 const openStoryId = atom<number | null>(OPEN_STORY_KEY, null, { persist: 'storage' })
 const commentDraft = atom('')
 const statePickerOpen = atom(false)
@@ -342,10 +345,12 @@ const followCalls = latest()
 let workspaceSeen = false
 let userOpening = 0
 
+let postingComment: number | null = null
+
 function hasUnsavedEdits(): boolean {
   const shown = read(detail)
   if (!shown) return false
-  return Boolean(read(commentDraft).trim()) || read(descriptionDraft)?.storyId === shown.id || read(commentEdit)?.storyId === shown.id
+  return postingComment === shown.id || Boolean(read(commentDraft).trim()) || read(descriptionDraft)?.storyId === shown.id || read(commentEdit)?.storyId === shown.id
 }
 
 async function followSwitch(): Promise<void> {
@@ -425,8 +430,24 @@ function afterStatus(status: ConnectionStatus): void {
     void loadProjects()
     void loadWorkspaceStory()
     const remembered = read(openStoryId)
-    if (remembered !== null && !read(detail)) void restoreStory(remembered, { followed: read(openStoryFollowed) })
+    void takeOpenRequest().then((requested) => {
+      if (!requested && remembered !== null && !read(detail)) void restoreStory(remembered, { followed: read(openStoryFollowed) })
+    })
   }
+}
+
+async function takeOpenRequest(): Promise<boolean> {
+  const value = await storage.get(OPEN_REQUEST_KEY).catch(() => null)
+  const status = read(connection)
+  if (typeof value !== 'number' || !status) return false
+  void storage.delete(OPEN_REQUEST_KEY).catch(() => undefined)
+  if (read(detail)?.id === value || !status.configured) return true
+  if (hasUnsavedEdits()) {
+    refuseOpen(value)
+    return true
+  }
+  void restoreStory(value, { external: true })
+  return true
 }
 
 function connect(): Promise<void> {
@@ -453,7 +474,27 @@ function disconnect(): Promise<void> {
 
 const openStoryFollowed = atom('shortcut.openStoryFollowed', false, { persist: 'plugin' })
 
+function previewOf(row: StorySummary): StoryDetail {
+  return {
+    ...row,
+    description: '',
+    labels: [],
+    ownerIds: [],
+    workflowStates: [],
+    comments: [],
+    estimate: null,
+    deadline: null,
+    blocked: false,
+    requester: null,
+    requesterId: null,
+    tasks: [],
+    pullRequests: [],
+    branches: []
+  }
+}
+
 function presentStory(story: StoryDetail, followed: boolean): void {
+  set(previewing, null)
   clearMessagesOf(story.id)
   set(openStoryFollowed, followed)
   set(commentDraft, '')
@@ -472,14 +513,37 @@ function openStory(id: number, options: { followed?: boolean } = {}): Promise<vo
     followCalls.cancel()
     userOpening += 1
   }
+  const row = !options.followed && !read(detail) ? read(stories)?.find((s) => s.id === id) : undefined
+  const seed = row ? previewOf(row) : null
+  const dropSeed = () => {
+    if (seed && read(detail) === seed) {
+      set(previewing, null)
+      set(detail, null)
+    }
+  }
+  if (seed) {
+    resetEdits()
+    set(commentDraft, '')
+    set(storyWorkspaces, null)
+    set(showAllTasks, false)
+    set(statePickerOpen, false)
+    set(previewing, id)
+    set(detail, seed)
+  }
   return run(async () => {
     let story: StoryDetail
     try {
       story = await request('shortcut.story', { id })
+    } catch (e) {
+      dropSeed()
+      throw e
     } finally {
       if (!options.followed) userOpening -= 1
     }
-    if (!current() || (options.followed && hasUnsavedEdits())) return
+    if (!current() || (options.followed && hasUnsavedEdits())) {
+      dropSeed()
+      return
+    }
     presentStory(story, Boolean(options.followed))
     projectPicked = false
     set(openStoryId, story.id)
@@ -493,7 +557,7 @@ function currentBranch(): string {
 
 function reloadOpenWorkspaces(): Promise<void> {
   const open = read(detail)
-  return open ? loadStoryWorkspaces(open.id) : Promise.resolve()
+  return open && read(previewing) !== open.id ? loadStoryWorkspaces(open.id) : Promise.resolve()
 }
 
 const workspacesCalls = latest()
@@ -502,7 +566,7 @@ let workspacesLoad: { storyId: number; linksVersion: number; done: Promise<void>
 
 function loadStoryWorkspaces(storyId: number): Promise<void> {
   const story = read(detail)
-  if (story?.id !== storyId) return Promise.resolve()
+  if (story?.id !== storyId || read(previewing) === storyId) return Promise.resolve()
   if (workspacesLoad?.storyId === storyId && workspacesLoad.linksVersion === linksVersion) return workspacesLoad.done
   const load = { storyId, linksVersion, done: fetchStoryWorkspaces(story) }
   workspacesLoad = load
@@ -543,7 +607,7 @@ function openWorkspace(target: LinkedWorkspace): Promise<void> {
 function storyAction(area: MessageArea, action: (story: StoryDetail) => Promise<void>, skip?: (story: StoryDetail) => boolean): Promise<void> {
   at(area)
   const story = read(detail)
-  if (!story || skip?.(story)) return Promise.resolve()
+  if (!story || read(previewing) === story.id || skip?.(story)) return Promise.resolve()
   return run(() => action(story))
 }
 
@@ -564,6 +628,7 @@ function resetEdits(): void {
 
 function closeStory(): void {
   storyCalls.cancel()
+  set(previewing, null)
   clearMessagesOf(null)
   set(commentDraft, '')
   resetEdits()
@@ -611,11 +676,31 @@ async function writeStory<K extends StoryWrite>(name: K, input: PluginRequestInp
   afterWrite(input.id, answer, done, announce)
 }
 
+async function optimistically(story: StoryDetail, shown: StoryDetail, write: () => Promise<void>): Promise<void> {
+  set(detail, shown)
+  try {
+    await write()
+  } catch (e) {
+    if (read(detail) === shown) set(detail, story)
+    throw e
+  }
+}
+
 function setState(stateId: number): Promise<void> {
   return storyAction(
     'top',
     async (story) => {
-      await writeStory('shortcut.setState', { id: story.id, stateId }, 'State updated.')
+      const target = story.workflowStates.find((s) => s.id === stateId)
+      const state = target ? { stateId, stateName: target.name, stateType: target.type } : null
+      const row = read(stories)?.find((s) => s.id === story.id)
+      const patchRow = (patch: Partial<StorySummary>) => update(stories, (list) => list?.map((s) => (s.id === story.id ? { ...s, ...patch } : s)) ?? null)
+      if (state) patchRow(state)
+      try {
+        await optimistically(story, state ? { ...story, ...state } : story, () => writeStory('shortcut.setState', { id: story.id, stateId }, 'State updated.'))
+      } catch (e) {
+        if (state && row) patchRow({ stateId: row.stateId, stateName: row.stateName, stateType: row.stateType })
+        throw e
+      }
       void loadStories()
     },
     (story) => story.stateId === stateId
@@ -738,9 +823,25 @@ function postComment(): Promise<void> {
     'content',
     async (story) => {
       const text = read(commentDraft)
-      await writeStory('shortcut.comment', { id: story.id, text }, 'Comment posted.')
-      const now = read(commentDraft)
-      set(commentDraft, now.startsWith(text) ? now.slice(text.length).trimStart() : now)
+      const user = read(connection)?.user
+      const pending = user
+        ? { id: -Date.now(), author: user.name, authorId: user.id, createdAt: new Date().toISOString(), text: text.trim() }
+        : null
+      set(commentDraft, '')
+      postingComment = story.id
+      try {
+        await optimistically(story, pending ? { ...story, comments: [...story.comments, pending] } : story, () =>
+          writeStory('shortcut.comment', { id: story.id, text }, 'Comment posted.')
+        )
+      } catch (e) {
+        if (read(detail)?.id === story.id) {
+          const now = read(commentDraft)
+          set(commentDraft, now ? `${text}\n${now}` : text)
+        }
+        throw e
+      } finally {
+        postingComment = null
+      }
     },
     () => read(busy)
   )
@@ -843,6 +944,7 @@ export function setup(ctx: PanelContext): void {
   stopStatusRetry()
   pending = 0
   userOpening = 0
+  postingComment = null
   cancelPickerLoads()
   void request('shortcut.startsInProgress').then(
     ({ storyIds }) => update(startingStories, (ids) => [...new Set([...ids, ...storyIds])]),
@@ -898,15 +1000,7 @@ export function setup(ctx: PanelContext): void {
       if (key === 'followWorkspace') void loadFollowWorkspace()
     }),
     storage.onDidChange(({ key }) => {
-      if (key !== OPEN_STORY_KEY) return
-      void storage.get(OPEN_STORY_KEY).then((value) => {
-        if (typeof value !== 'number' || read(detail)?.id === value || !read(connection)?.configured) return
-        if (hasUnsavedEdits()) {
-          refuseOpen(value)
-          return
-        }
-        void restoreStory(value, { external: true })
-      })
+      if (key === OPEN_REQUEST_KEY) void takeOpenRequest()
     })
   )
   void loadLinkTarget()
@@ -1169,7 +1263,11 @@ function StoryList() {
           <Heading level={3}>{searching ? `Results for ${clip(read(searchQuery), 200).text}` : 'My active stories'}</Heading>
           <Row gap="xs" align="center">
             {groups.length > 0 ? <CollapseAllButton keys={groups.map((g) => g.key)} /> : null}
-            <IconButton size="xs" variant="ghost" icon="refresh" label="Refresh" disabled={read(loadingList)} onPress={loadStories} />
+            {read(loadingList) || read(busy) ? (
+              <Spinner label="Loading" labelHidden />
+            ) : (
+              <IconButton size="xs" variant="ghost" icon="refresh" label="Refresh" onPress={loadStories} />
+            )}
           </Row>
         </Row>
         {read(loadingList) && !list ? <Spinner label="Loading stories" /> : null}
@@ -1443,7 +1541,7 @@ function StoryHeader({ story }: { story: StoryDetail }) {
         {story.labels.map((l) => (
           <Badge>{l}</Badge>
         ))}
-        {user && !story.ownerIds.includes(user.id) ? (
+        {user && read(previewing) !== story.id && !story.ownerIds.includes(user.id) ? (
           <Button size="xs" variant="outline" icon="agent" disabled={read(busy)} onPress={assignToMe}>
             Assign to me
           </Button>
@@ -1710,7 +1808,7 @@ function CommentItem({ story, comment, mine }: { story: StoryDetail; comment: St
             <RelativeTime at={Date.parse(comment.createdAt)} />
           </Text>
         </Row>
-        {mine && !editing && !deleting ? (
+        {mine && comment.id > 0 && !editing && !deleting ? (
           <Row gap="none" align="center">
             {editable ? (
               <IconButton
@@ -1984,18 +2082,26 @@ function StoryView({ story }: { story: StoryDetail }) {
         <Button size="sm" variant="ghost" disabled={read(busy) && hasUnsavedEdits()} onPress={closeStory}>
           ‹ Back
         </Button>
-        <IconButton
-          size="xs"
-          variant="ghost"
-          icon="refresh"
-          label="Refresh story"
-          tooltip="Reload from Shortcut"
-          disabled={read(busy)}
-          onPress={refreshStory}
-        />
+        {read(busy) ? (
+          <Spinner label="Loading" labelHidden />
+        ) : (
+          <IconButton size="xs" variant="ghost" icon="refresh" label="Refresh story" tooltip="Reload from Shortcut" onPress={refreshStory} />
+        )}
       </Row>
       <StoryHeader story={story} />
       <Messages area="top" />
+      {read(previewing) === story.id ? (
+        <Skeleton shape="text" lines={6} label={`Loading sc-${story.id}`} />
+      ) : (
+        <StoryBody story={story} />
+      )}
+    </Stack>
+  )
+}
+
+function StoryBody({ story }: { story: StoryDetail }) {
+  return (
+    <Stack gap="md">
       <StoryWorkspaceSection story={story} />
       <Messages area="workspace" />
       {story.tasks.length > 0 ? <Separator /> : null}

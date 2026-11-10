@@ -290,6 +290,10 @@ export class ShortcutClient {
     }
   }
 
+  async warm(): Promise<void> {
+    await Promise.allSettled([this.workflows.get(), this.members.get(), this.openEpics.get()])
+  }
+
   listOpenEpics(): Promise<StoryEpic[]> {
     return this.openEpics.get()
   }

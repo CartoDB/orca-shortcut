@@ -3,6 +3,7 @@ import type { StoryDetail, StoryEpic, StorySummary, WorkspaceMember } from './sh
 export type { StoryDetail, StoryEpic, StorySummary, WorkspaceMember }
 
 export const OPEN_STORY_KEY = 'shortcut.openStoryId'
+export const OPEN_REQUEST_KEY = 'shortcut.openRequest'
 
 const CODE_TAG = /^\[shortcut:([a-z_]+)\] /
 
