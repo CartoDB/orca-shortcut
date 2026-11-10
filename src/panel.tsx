@@ -1563,7 +1563,7 @@ function StoryList() {
       <Stack gap="sm">
         {read(loadingList) && !list && !rejected ? <Spinner label="Loading stories" /> : null}
         {rejected && !list ? (
-          <EmptyState icon="warning" title="Shortcut couldn't run this search" description="Fix the search and press Enter, or discard it." />
+          <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
         ) : null}
         {list && list.length === 0 ? (
           <EmptyState icon="flag" title="No stories" description="Nothing matches this search." />
