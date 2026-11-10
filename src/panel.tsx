@@ -46,7 +46,8 @@ import { byName } from './cache'
 import { shortBranch, storyRefs, workspaceNameFor } from './context'
 import { CREATE_TIMEOUT_MS } from './limits'
 import {
-  DEFAULT_VIEWS,
+  defaultViews,
+  fillMentionName,
   OPEN_REQUEST_KEY,
   OPEN_STORY_KEY,
   readErrorCode,
@@ -165,7 +166,15 @@ function adoptViews(value: unknown): void {
   set(views, list.length > 0 ? list : null)
   if (read(activeViewId) !== activeView().id) set(activeViewId, activeView().id)
   if (read(renaming) && !list.some((v) => v.id === read(renaming)?.id)) set(renaming, null)
+  fillStoredMentionName()
   if (!edited && activeView().query !== before.query) resetSearch()
+}
+
+function fillStoredMentionName(): void {
+  const mention = read(connection)?.user?.mentionName
+  const list = read(views)
+  if (!mention || !list?.some((v) => v.query.includes('{me}'))) return
+  setViews(list.map((v) => ({ ...v, query: fillMentionName(v.query, mention) })))
 }
 const managingViews = atom(false)
 const confirmingDelete = atom<string | null>(null)
@@ -333,7 +342,7 @@ function afterWrite(id: number, answer: { story: StoryDetail | null }, done: str
 
 function savedViews(): readonly SavedView[] {
   const list = read(views)
-  return list && list.length > 0 ? list : DEFAULT_VIEWS
+  return list && list.length > 0 ? list : defaultViews(read(connection)?.user?.mentionName)
 }
 
 function nameTaken(name: string, except: string | null): boolean {
@@ -411,7 +420,7 @@ function appliedQuery(): string {
 }
 
 async function loadStories(): Promise<void> {
-  if (!read(connection)?.configured) return
+  if (!read(connection)?.configured || !appliedQuery()) return
   const current = listCalls.take()
   set(loadingList, true)
   try {
@@ -583,11 +592,17 @@ function retryStatus(): void {
 
 function afterStatus(status: ConnectionStatus): void {
   stopStatusRetry()
+  const edited = searchEdited()
   set(connection, status)
   if (status.errorCode) statusError.show(errorText({ code: status.errorCode, message: status.errorDetail }))
   else statusError.clear()
   if (status.configured && !status.user) retryStatus()
   if (status.configured) {
+    fillStoredMentionName()
+    if (!edited) {
+      set(searchDraft, activeView().query)
+      set(searchQuery, activeView().query)
+    }
     void loadStories()
     void loadProjects()
     void loadWorkspaceStory()

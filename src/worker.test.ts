@@ -54,7 +54,7 @@ test('connect validates the token before storing it', async () => {
 test('a customised query from the old setting becomes the saved first view', async () => {
   const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} is:started' } })
   await waitFor(() => host.data().storage['shortcut.views'] !== undefined)
-  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' }])
+  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:ada is:started' }])
   await worker.deactivate()
 })
 
@@ -82,9 +82,9 @@ test('search results page with the token Shortcut returns', async () => {
   await worker.deactivate()
 })
 
-test('my stories substitutes the mention name into the query', async () => {
+test('the story search is sent to Shortcut as written', async () => {
   const { worker, shortcut } = await setup()
-  const result = await worker.request('shortcut.stories', { query: 'owner:{me} !is:done !is:archived' })
+  const result = await worker.request('shortcut.stories', { query: ' owner:ada !is:done !is:archived ' })
   assert.equal(result.stories[0].id, 123)
   const search = shortcut.calls.find((c) => c.path.startsWith('/search/stories'))!
   assert.equal(new URLSearchParams(search.path.split('?')[1]).get('query'), 'owner:ada !is:done !is:archived')

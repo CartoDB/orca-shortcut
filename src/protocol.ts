@@ -12,7 +12,13 @@ export type SavedView = {
   query: string
 }
 
-export const DEFAULT_VIEWS: readonly SavedView[] = [{ id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done !is:archived' }]
+export function defaultViews(mentionName: string | null | undefined): SavedView[] {
+  return [{ id: 'mine', name: 'My active stories', query: mentionName ? `owner:${mentionName} !is:done !is:archived` : '' }]
+}
+
+export function fillMentionName(query: string, mentionName: string): string {
+  return query.split('{me}').join(mentionName)
+}
 
 export function splitViews(value: unknown): { views: SavedView[]; unreadable: unknown[] } {
   const views: SavedView[] = []

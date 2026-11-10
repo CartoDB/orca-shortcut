@@ -152,7 +152,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
   const view = await mount(panel, { host: connectedHost(asked) })
   await view.emit('workspace.changed', { context: { branch: 'ada/main-work', displayName: 'main work', terminals: [] } })
   assert.ok(view.find({ text: 'No Shortcut story linked' }))
-  assert.deepEqual(asked[0], { name: 'stories', input: { query: 'owner:{me} !is:done !is:archived' } })
+  assert.deepEqual(asked[0], { name: 'stories', input: { query: 'owner:ada !is:done !is:archived' } })
 
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
@@ -702,14 +702,14 @@ test('your own comments can be edited and deleted; others cannot', async () => {
 })
 
 const TWO_VIEWS = [
-  { id: 'mine', name: 'My active stories', query: 'owner:{me} !is:done' },
+  { id: 'mine', name: 'My active stories', query: 'owner:ada !is:done' },
   { id: 'bugs', name: 'Web bugs', query: 'team:"Web" type:bug' }
 ]
 
 test('the list starts on My active stories and follows the chosen view', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done !is:archived' } })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:ada !is:done !is:archived' } })
   assert.equal(view.persisted.storage['shortcut.views'], undefined)
   await view.unmount()
   const saved = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': TWO_VIEWS } }) })
@@ -723,20 +723,20 @@ test('the search box holds the view search; an edited search can be saved, saved
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': TWO_VIEWS } }) })
   const stored = () => view.persisted.storage['shortcut.views'] as { id: string; name: string; query: string }[]
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} !is:done')
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done')
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
 
   await view.type({ label: 'Search stories' }, ' type:bug', { submit: true })
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done type:bug' } })
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:ada !is:done type:bug' } })
   assert.ok(view.find({ text: 'Unsaved changes' }))
   await view.press({ type: 'Button', text: 'Discard' })
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} !is:done')
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done' } })
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:ada !is:done' } })
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
 
   await view.type({ label: 'Search stories' }, ' is:blocked', { submit: true })
   await view.press({ type: 'Button', text: 'Update view' })
-  assert.equal(stored()[0].query, 'owner:{me} !is:done is:blocked')
+  assert.equal(stored()[0].query, 'owner:ada !is:done is:blocked')
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
 
   await view.type({ label: 'Search stories' }, 'label:infra', { replace: true, submit: true })
@@ -787,13 +787,13 @@ test('views are reordered, renamed, copied and deleted from the view manager', a
   await view.press({ label: 'Delete Bugs' })
   await view.press({ type: 'Button', text: 'Delete' })
   assert.deepEqual(ids(), ['mine'])
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} !is:done' } })
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} !is:done')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:ada !is:done' } })
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done')
 
   await view.press({ label: 'Delete My active stories' })
   await view.press({ type: 'Button', text: 'Delete' })
   assert.deepEqual(ids(), [])
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} !is:done !is:archived')
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done !is:archived')
   assert.deepEqual((view.find({ label: 'View' })!.props.options as { label: string }[]).map((o) => o.label), ['My active stories'])
   await view.press({ label: 'Manage views' })
   assert.equal(view.find({ label: 'Rename My active stories' }), null)
@@ -858,25 +858,42 @@ test('show more appends the next page of results', async () => {
   })
   assert.ok(view.find({ text: 'Showing 1 of 2 stories.' }))
   await view.press({ type: 'Button', text: 'Show more' })
-  assert.deepEqual(asked.at(-1), { query: 'owner:{me} !is:done !is:archived', next: 'page-2' })
+  assert.deepEqual(asked.at(-1), { query: 'owner:ada !is:done !is:archived', next: 'page-2' })
   assert.ok(view.find({ type: 'ListItem', text: /^Second page story/ }))
   assert.ok(view.find({ text: '2 stories.' }))
   assert.equal(view.find({ type: 'Button', text: 'Show more' }), null)
   await view.unmount()
 })
 
+test('saved views written with {me} are rewritten with the mention name', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const stored = [
+    { id: 'mine', name: 'Mine', query: 'owner:{me} !is:done' },
+    { id: 'asked', name: 'Asked', query: 'requester:{me}' }
+  ]
+  const view = await mount(panel, { host: connectedHost(asked, { storage: { 'shortcut.views': stored } }) })
+  assert.deepEqual(
+    (view.persisted.storage['shortcut.views'] as { query: string }[]).map((v) => v.query),
+    ['owner:ada !is:done', 'requester:ada']
+  )
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done')
+  assert.equal(view.find({ text: 'Unsaved changes' }), null)
+  assert.deepEqual(asked.filter((a) => a.name === 'stories'), [{ name: 'stories', input: { query: 'owner:ada !is:done' } }])
+  await view.unmount()
+})
+
 test('views written elsewhere replace the panel copy and reset an unedited search', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
-  await storage.set('shortcut.views', [{ id: 'mine', name: 'Mine', query: 'owner:{me} is:started' }])
+  await storage.set('shortcut.views', [{ id: 'mine', name: 'Mine', query: 'owner:ada is:started' }])
   await settle()
   await view.settled()
-  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:{me} is:started')
-  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:{me} is:started' } })
+  assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada is:started')
+  assert.deepEqual(asked.at(-1), { name: 'stories', input: { query: 'owner:ada is:started' } })
   await view.press({ label: 'Manage views' })
   await view.press({ label: 'Rename Mine' })
   await view.type({ label: 'View name' }, 'Started', { replace: true, submit: true })
-  assert.deepEqual(view.persisted.storage['shortcut.views'], [{ id: 'mine', name: 'Started', query: 'owner:{me} is:started' }])
+  assert.deepEqual(view.persisted.storage['shortcut.views'], [{ id: 'mine', name: 'Started', query: 'owner:ada is:started' }])
   await view.unmount()
 })
 

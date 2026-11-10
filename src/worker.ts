@@ -15,7 +15,7 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { DEFAULT_VIEWS, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { defaultViews, fillMentionName, OPEN_REQUEST_KEY, parseViews, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -320,19 +320,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  async function expandQuery(template: string): Promise<string> {
-    const query = template.trim()
-    if (!query.includes('{me}')) return query
-    const name = (await me()).mentionName
-    return query.replace(/\{me\}/g, name)
-  }
-
   async function migrateListQuery(): Promise<void> {
     const legacy = await stringSetting(orca, 'mineQuery')
-    if (!legacy || legacy === DEFAULT_VIEWS[0].query || parseViews(await orca.storage.get(VIEWS_KEY))) return
+    if (!legacy || legacy === 'owner:{me} !is:done !is:archived' || parseViews(await orca.storage.get(VIEWS_KEY))) return
+    const query = legacy.includes('{me}') ? fillMentionName(legacy, (await me()).mentionName) : legacy
     await orca.storage.set(
       VIEWS_KEY,
-      DEFAULT_VIEWS.map((v) => ({ ...v, query: legacy }))
+      defaultViews(null).map((v) => ({ ...v, query }))
     )
   }
 
@@ -383,7 +377,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   handle('shortcut.stories', async ({ query, next }) => {
-    const [limit, q] = await Promise.all([orca.settings.get('limit'), expandQuery(query)])
+    const limit = await orca.settings.get('limit')
+    const q = query.trim()
     if (!q) return { stories: [], total: 0, next: null }
     return (await client()).searchStories(q, typeof limit === 'number' ? limit : 25, next)
   })
