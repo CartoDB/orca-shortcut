@@ -169,7 +169,6 @@ function adoptViews(value: unknown): void {
 }
 const managingViews = atom(false)
 const confirmingDelete = atom<string | null>(null)
-const searchHelp = atom(false)
 const queryError = atom<string | null>(null)
 const nextPage = atom<string | null>(null)
 const loadingMore = atom(false)
@@ -1419,18 +1418,6 @@ function CollapseAllButton({ keys }: { keys: string[] }) {
   )
 }
 
-function SearchHelp() {
-  const mention = read(connection)?.user?.mentionName
-  return (
-    <Callout icon="info" title="Shortcut search">
-      <Stack gap="sm">
-        <Text size="xs">{`Searches use Shortcut's search syntax. {me} becomes ${mention ? `@${mention}` : 'your mention name'}.`}</Text>
-        <Link onPress={() => openUrl(SEARCH_HELP_URL)}>Shortcut search operators</Link>
-      </Stack>
-    </Callout>
-  )
-}
-
 const SEARCH_HELP_URL = 'https://help.shortcut.com/hc/en-us/articles/360000046646'
 
 function StoryList() {
@@ -1464,13 +1451,6 @@ function StoryList() {
                 update(managingViews, (open) => !open)
               }}
             />
-            <IconButton
-              size="xs"
-              variant={read(searchHelp) ? 'solid' : 'ghost'}
-              icon="info"
-              label="Search help"
-              onPress={() => update(searchHelp, (open) => !open)}
-            />
             {groups.length > 0 ? <CollapseAllButton keys={groups.map((g) => g.key)} /> : null}
             {read(loadingList) || read(busy) ? (
               <Spinner label="Loading" labelHidden />
@@ -1499,7 +1479,6 @@ function StoryList() {
             {`Shortcut rejected this search: ${rejected}`}
           </Text>
         ) : null}
-        {read(searchHelp) ? <SearchHelp /> : null}
         {edited ? (
           <Row gap="sm" align="center" justify="between" wrap>
             <Text muted size="xs">

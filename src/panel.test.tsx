@@ -828,7 +828,7 @@ test('a rejected search is shown at the box, replaces the list, and cannot be sa
   await view.unmount()
 })
 
-test("search help and an edited search with no results point to Shortcut's operator guide", async () => {
+test("an edited search with no results points to Shortcut's operator guide", async () => {
   const view = await mount(panel, {
     host: testHost({
       requests: {
@@ -836,9 +836,6 @@ test("search help and an edited search with no results point to Shortcut's opera
       }
     })
   })
-  await view.press({ label: 'Search help' })
-  assert.ok(view.find({ text: /@ada/ }))
-  assert.ok(view.find({ type: 'Link', text: 'Shortcut search operators' }))
   assert.equal(view.find({ type: 'Link', text: "Check the search against Shortcut's operator guide" }), null)
   await view.type({ label: 'Search stories' }, 'onwer:bob', { replace: true, submit: true })
   assert.ok(view.find({ type: 'Link', text: "Check the search against Shortcut's operator guide" }))
