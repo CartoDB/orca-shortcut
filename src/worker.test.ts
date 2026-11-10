@@ -9,7 +9,7 @@ async function waitFor(check: () => boolean): Promise<void> {
 
 const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write']
 
-async function setup(options: { secrets?: Record<string, string>; storage?: Record<string, never>; shortcut?: Parameters<typeof fakeShortcut>[0] } = {}) {
+async function setup(options: { secrets?: Record<string, string>; storage?: Record<string, never>; settings?: Record<string, string>; shortcut?: Parameters<typeof fakeShortcut>[0] } = {}) {
   const shortcut = fakeShortcut(options.shortcut)
   main.setFetch(shortcut.fetchImpl)
   const orcaCalls: string[][] = []
@@ -30,7 +30,7 @@ async function setup(options: { secrets?: Record<string, string>; storage?: Reco
     capabilities: CAPABILITIES,
     secrets: options.secrets ?? { apiToken: 'good-token' },
     storage: options.storage ?? {},
-    settings: { limit: 25, launchInstructions: '' }
+    settings: { limit: 25, launchInstructions: '', ...options.settings }
   })
   const worker = await mountWorker(main, {
     host,
@@ -63,6 +63,13 @@ test('starter views include a view per team the person is on', async () => {
       ['Web: open bugs', 'team:"Web" type:bug !is:done !is:archived']
     ]
   )
+  await worker.deactivate()
+})
+
+test('a customised query from the old setting becomes the first view', async () => {
+  const { worker } = await setup({ settings: { mineQuery: 'owner:{me} is:started' } })
+  const { views } = await worker.request('shortcut.starterViews')
+  assert.deepEqual(views[0], { id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' })
   await worker.deactivate()
 })
 

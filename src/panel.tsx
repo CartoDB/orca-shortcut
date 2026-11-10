@@ -1196,7 +1196,7 @@ function WorkspaceCard() {
               No Shortcut story linked
             </Text>
             <Text muted size="xs">
-              {`Open a story below and use "Link ${ws.displayName}", or start a workspace from it.`}
+              Open a story below and use "Link this workspace", or start a workspace from it.
             </Text>
           </Stack>
         )}

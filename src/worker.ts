@@ -328,7 +328,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
 
   async function starterViews(): Promise<SavedView[]> {
-    const personal = [...DEFAULT_VIEWS, { id: 'requested', name: 'Requested by me', query: 'requester:{me} !is:done !is:archived' }]
+    const legacy = await stringSetting(orca, 'mineQuery').catch(() => null)
+    const mine = legacy?.trim() ? DEFAULT_VIEWS.map((v) => ({ ...v, query: legacy.trim() })) : DEFAULT_VIEWS
+    const personal = [...mine, { id: 'requested', name: 'Requested by me', query: 'requester:{me} !is:done !is:archived' }]
     let teams: { id: string; name: string }[] = []
     try {
       teams = await (await client()).memberTeams((await me()).id)
