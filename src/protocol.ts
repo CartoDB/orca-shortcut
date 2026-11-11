@@ -136,7 +136,7 @@ declare module 'orca' {
     'shortcut.openInOrca': { input: { url: string }; output: { opened: true } }
     'shortcut.copy': { input: { text: string }; output: { copied: true } }
     'shortcut.startWorkspace': {
-      input: { storyId: number; orcaProjectId: string; agent: string | null; activate: boolean; moveTo?: number | null }
+      input: { storyId: number; orcaProjectId: string; agent: string | null; activate: boolean }
       output: { accepted: true; name: string }
     }
     'shortcut.startsInProgress': { output: { storyIds: number[] } }

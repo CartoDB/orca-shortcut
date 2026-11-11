@@ -205,7 +205,6 @@ const storyWorkspaces = atom<{ storyId: number; workspaces: LinkedWorkspace[]; e
 const launchProject = atom('')
 const launchAgent = atom('shortcut.agent', 'claude', { persist: 'plugin' })
 const launchActivate = atom('shortcut.activate', true, { persist: 'plugin' })
-const launchMove = atom('shortcut.moveOnStart', true, { persist: 'plugin' })
 
 const LOAD_MS = 60_000
 const WRITE_MS = 90_000
@@ -914,11 +913,6 @@ function setState(stateId: number): Promise<void> {
   )
 }
 
-function startedState(story: StoryDetail): StoryDetail['workflowStates'][number] | null {
-  if (story.stateType !== 'unstarted' && story.stateType !== 'backlog') return null
-  return story.workflowStates.find((s) => s.type === 'started') ?? null
-}
-
 const PICKER_STALE_MS = 5 * 60_000
 let pickersLoadedAt = 0
 
@@ -1119,8 +1113,7 @@ function startWorkspace(): Promise<void> {
           storyId: story.id,
           orcaProjectId: read(launchProject),
           agent: read(launchAgent) === 'none' ? null : read(launchAgent),
-          activate: read(launchActivate),
-          moveTo: read(launchMove) ? (startedState(story)?.id ?? null) : null
+          activate: read(launchActivate)
         }
       )
     } catch (e) {
@@ -1772,8 +1765,6 @@ function canLinkCurrent(linked: LinkedWorkspace[]): boolean {
 const startAnother = atom(false)
 
 function StartWorkspaceForm() {
-  const story = read(detail)
-  const started = story ? startedState(story) : null
   return (
     <Stack gap="md">
       <Stack gap="sm">
@@ -1799,10 +1790,7 @@ function StartWorkspaceForm() {
         <Button icon="rocket" disabled={read(busy) || !read(launchProject)} onPress={startWorkspace}>
           Start workspace
         </Button>
-        <Stack gap="xs" align="end">
-          <Switch label="Switch to it" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
-          {started ? <Switch label={`Move to ${started.name}`} checked={read(launchMove)} onChange={(v) => set(launchMove, v)} /> : null}
-        </Stack>
+        <Switch label="Switch to it" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
       </Row>
     </Stack>
   )

@@ -702,17 +702,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { projects, currentProjectId }
   })
 
-  async function moveToStarted(storyId: number, stateId: number): Promise<string | null> {
+  async function moveToStarted(storyId: number): Promise<string | null> {
     const fresh = await stories.get(storyId, 0)
-    const target = fresh.workflowStates.find((s) => s.id === stateId)
-    if (!target || target.type !== 'started' || (fresh.stateType !== 'unstarted' && fresh.stateType !== 'backlog')) return null
-    const updated = await (await client()).updateStory(storyId, { workflow_state_id: stateId })
+    const target = fresh.workflowStates.find((s) => s.type === 'started')
+    if (!target || (fresh.stateType !== 'unstarted' && fresh.stateType !== 'backlog')) return null
+    const updated = await (await client()).updateStory(storyId, { workflow_state_id: target.id })
     if (updated) replaceStory(updated)
     else invalidateStory(storyId)
     return target.name
   }
 
-  async function runStart(story: StoryDetail, name: string, options: Omit<CreateWorktreeOptions, 'name' | 'prompt' | 'comment'>, moveTo: number | null) {
+  async function runStart(story: StoryDetail, name: string, options: Omit<CreateWorktreeOptions, 'name' | 'prompt' | 'comment'>) {
     try {
       const created = await createWorktree(orcaRun, {
         ...options,
@@ -732,9 +732,9 @@ export default function activate(orca: OrcaWorkerApi): void {
         }
       }
       let movedTo: string | null = null
-      if (moveTo !== null) {
+      if ((await orca.settings.get('moveOnStart')) !== false) {
         try {
-          movedTo = await moveToStarted(story.id, moveTo)
+          movedTo = await moveToStarted(story.id)
         } catch (error) {
           logError(`move sc-${story.id} to started`, error)
           warning = [warning, `The workspace was created, but moving sc-${story.id} failed: ${errorParts(error).errorDetail}`].filter(Boolean).join(' ')
@@ -758,7 +758,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  handle('shortcut.startWorkspace', async ({ storyId, orcaProjectId, agent, activate, moveTo }) => {
+  handle('shortcut.startWorkspace', async ({ storyId, orcaProjectId, agent, activate }) => {
     if (starting.has(storyId)) throw new ShortcutError('start_in_progress', `sc-${storyId} is already being started`)
     starting.add(storyId)
     let story: StoryDetail
@@ -769,7 +769,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       throw error
     }
     const name = workspaceNameFor(story)
-    void runStart(story, name, { projectId: orcaProjectId, agent, activate }, moveTo ?? null)
+    void runStart(story, name, { projectId: orcaProjectId, agent, activate })
     return { accepted: true as const, name }
   })
 

@@ -69,6 +69,13 @@
         "placeholder": "Work on Shortcut story sc-{id} ({url}). Its details follow."
       },
       {
+        "key": "moveOnStart",
+        "title": "Move a story to started when you start its workspace",
+        "description": "Starting a workspace from a story that hasn't started moves it to its workflow's first started state, such as In Progress.",
+        "type": "boolean",
+        "default": true
+      },
+      {
         "key": "agentStoryEnv",
         "title": "Tell agents their workspace's story",
         "description": "Agents started in a workspace linked to a story get SHORTCUT_STORY_ID and SHORTCUT_STORY_URL in their environment.",

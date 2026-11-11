@@ -182,8 +182,7 @@ test('lists my stories, opens one, changes state and links the workspace', async
     storyId: 123,
     orcaProjectId: 'github:acme/api',
     agent: 'claude',
-    activate: true,
-    moveTo: null
+    activate: true
   })
   assert.ok(view.summary().some((line) => line.includes('Creating sc-123-fix-token-refresh')) || JSON.stringify(view.tree()).includes('Creating sc-123-fix-token-refresh'))
   assert.equal(view.find({ text: 'Start workspace' }), null)
@@ -1050,22 +1049,6 @@ test('saving is off while the box holds text that has not been run', async () =>
   assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
   assert.equal(view.find({ type: 'Button', text: 'Save as new view' })!.disabled, true)
   await view.unmount()
-})
-
-test('starting a workspace can move an unstarted story to its first started state', async () => {
-  const asked: { name: string; input: unknown }[] = []
-  const view = await mount(panel, { host: connectedHost(asked) })
-  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  await view.press({ text: 'Start workspace' })
-  assert.equal((asked.find((a) => a.name === 'start')?.input as { moveTo: number | null }).moveTo, 502)
-  await view.unmount()
-  const asked2: { name: string; input: unknown }[] = []
-  const again = await mount(panel, { host: connectedHost(asked2) })
-  await again.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  await again.toggle({ label: 'Move to In Progress' })
-  await again.press({ text: 'Start workspace' })
-  assert.equal((asked2.find((a) => a.name === 'start')?.input as { moveTo: number | null }).moveTo, null)
-  await again.unmount()
 })
 
 test('a story moved when its workspace starts is refreshed in the list', async () => {

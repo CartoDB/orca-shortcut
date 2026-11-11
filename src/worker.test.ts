@@ -399,14 +399,24 @@ test('a slim update answer falls back to fetching the story', async () => {
   await worker.deactivate()
 })
 
-test('starting a workspace can move an unstarted story to a started state', async () => {
+test('starting a workspace moves an unstarted story to its first started state', async () => {
   const { worker, shortcut } = await setup()
-  await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false, moveTo: 502 })
+  await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false })
   await waitFor(() => worker.posts.some((p) => p.event === 'shortcut.workspaceStarted'))
   const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { movedTo: string | null }
   assert.equal(started.movedTo, 'In Progress')
   const put = shortcut.calls.find((c) => c.method === 'PUT' && c.path === '/stories/123')
   assert.deepEqual(put?.body, { workflow_state_id: 502 })
+  await worker.deactivate()
+})
+
+test('the moveOnStart setting keeps the story where it is', async () => {
+  const { worker, shortcut } = await setup({ settings: { moveOnStart: false } })
+  await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false })
+  await waitFor(() => worker.posts.some((p) => p.event === 'shortcut.workspaceStarted'))
+  const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { movedTo: string | null }
+  assert.equal(started.movedTo, null)
+  assert.ok(!shortcut.calls.some((c) => c.method === 'PUT'))
   await worker.deactivate()
 })
 
@@ -426,7 +436,7 @@ test('start workspace answers at once and reports the created worktree by event'
     displayName: 'sc-123-fix-token-refresh',
     branch: 'ada/sc-123-fix-token-refresh',
     warning: null,
-    movedTo: null
+    movedTo: 'In Progress'
   })
   const args = orcaCalls.find((a) => a[1] === 'create')!
   const flag = (name: string) => args[args.indexOf(name) + 1]
