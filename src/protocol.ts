@@ -88,6 +88,7 @@ export interface StartedWorkspace {
   displayName: string | null
   branch: string | null
   warning: string | null
+  movedTo?: string | null
 }
 
 export interface FailedWorkspace {
@@ -135,7 +136,7 @@ declare module 'orca' {
     'shortcut.openInOrca': { input: { url: string }; output: { opened: true } }
     'shortcut.copy': { input: { text: string }; output: { copied: true } }
     'shortcut.startWorkspace': {
-      input: { storyId: number; orcaProjectId: string; agent: string | null; activate: boolean }
+      input: { storyId: number; orcaProjectId: string; agent: string | null; activate: boolean; moveTo?: number | null }
       output: { accepted: true; name: string }
     }
     'shortcut.startsInProgress': { output: { storyIds: number[] } }

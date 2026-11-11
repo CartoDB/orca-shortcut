@@ -1,6 +1,7 @@
 export interface TtlCache<T> {
   get(maxAgeMs?: number): Promise<T>
   peek(): T | undefined
+  set(value: T): void
   clear(): void
 }
 
@@ -30,6 +31,9 @@ export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
     peek() {
       return entry?.doneAt !== undefined && Date.now() - entry.doneAt <= ms ? entry.settled : undefined
     },
+    set(value) {
+      entry = { value: Promise.resolve(value), settled: value, doneAt: Date.now() }
+    },
     clear() {
       entry = null
     }
@@ -39,6 +43,7 @@ export function ttlCache<T>(ms: number, load: () => Promise<T>): TtlCache<T> {
 export interface TtlMap<K, V> {
   get(key: K, maxAgeMs?: number): Promise<V>
   peek(key: K): V | undefined
+  set(key: K, value: V): void
   delete(key: K): void
   clear(): void
 }
@@ -59,6 +64,13 @@ export function ttlMap<K, V>(ms: number, load: (key: K) => Promise<V>, maxEntrie
     },
     peek(key) {
       return entries.get(key)?.peek()
+    },
+    set(key, value) {
+      const cache = entries.get(key) ?? ttlCache(ms, () => load(key))
+      entries.delete(key)
+      if (entries.size >= maxEntries) entries.delete(entries.keys().next().value as K)
+      entries.set(key, cache)
+      cache.set(value)
     },
     delete(key) {
       entries.delete(key)

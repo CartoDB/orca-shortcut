@@ -1,6 +1,6 @@
 import type { StoryDetail } from './shortcut'
 
-export const ME = { id: 'u-me', mention_name: 'ada', name: 'Ada Lovelace' }
+export const ME = { id: 'u-me', mention_name: 'ada', name: 'Ada Lovelace', workspace2: { url_slug: 'acme' } }
 
 export const WORKFLOWS = [
   {
@@ -37,7 +37,10 @@ export const RAW_STORY = {
   comments: [
     { id: 1, author_id: 'u-2', text: 'Seen in prod.', created_at: '2026-11-01T11:00:00Z' },
     { id: 2, author_id: 'u-me', text: null, created_at: '2026-11-01T12:00:00Z', deleted: true }
-  ]
+  ],
+  tasks: [] as unknown[],
+  pull_requests: [] as unknown[],
+  branches: [] as unknown[]
 }
 
 export const STORY: StoryDetail = {

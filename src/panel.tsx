@@ -205,6 +205,7 @@ const storyWorkspaces = atom<{ storyId: number; workspaces: LinkedWorkspace[]; e
 const launchProject = atom('')
 const launchAgent = atom('shortcut.agent', 'claude', { persist: 'plugin' })
 const launchActivate = atom('shortcut.activate', true, { persist: 'plugin' })
+const launchMove = atom('shortcut.moveOnStart', true, { persist: 'plugin' })
 
 const LOAD_MS = 60_000
 const WRITE_MS = 90_000
@@ -438,7 +439,7 @@ async function loadStories(): Promise<void> {
   if (!read(connection)?.configured) return
   const query = appliedQuery()
   const current = listCalls.take()
-  const shown = query === read(listQuery) ? (read(stories)?.length ?? 0) : 0
+  const shown = query === read(listQuery) ? Math.min(read(stories)?.length ?? 0, MAX_SHOWN_STORIES) : 0
   set(nextPage, null)
   if (read(queryError)?.query !== query) set(queryError, null)
   if (!queryReady(query)) {
@@ -719,7 +720,7 @@ function openStory(id: number, options: { followed?: boolean } = {}): Promise<vo
     followCalls.cancel()
     userOpening += 1
   }
-  const row = !options.followed && !read(detail) ? read(stories)?.find((s) => s.id === id) : undefined
+  const row = !read(detail) ? read(stories)?.find((s) => s.id === id) : undefined
   const seed = row ? previewOf(row) : null
   const dropSeed = () => {
     if (seed && read(detail) === seed) {
@@ -911,6 +912,11 @@ function setState(stateId: number): Promise<void> {
     },
     (story) => story.stateId === stateId
   )
+}
+
+function startedState(story: StoryDetail): StoryDetail['workflowStates'][number] | null {
+  if (story.stateType !== 'unstarted' && story.stateType !== 'backlog') return null
+  return story.workflowStates.find((s) => s.type === 'started') ?? null
 }
 
 const PICKER_STALE_MS = 5 * 60_000
@@ -1113,7 +1119,8 @@ function startWorkspace(): Promise<void> {
           storyId: story.id,
           orcaProjectId: read(launchProject),
           agent: read(launchAgent) === 'none' ? null : read(launchAgent),
-          activate: read(launchActivate)
+          activate: read(launchActivate),
+          moveTo: read(launchMove) ? (startedState(story)?.id ?? null) : null
         }
       )
     } catch (e) {
@@ -1188,7 +1195,8 @@ export function setup(ctx: PanelContext): void {
       const label = started.displayName ?? started.name
       at('workspace', startOwner(started.storyId))
       if (started.warning) set(error, started.warning)
-      say(`Created workspace ${label}${started.branch ? ` on ${started.branch}` : ''}.`)
+      say(`Created workspace ${label}${started.branch ? ` on ${started.branch}` : ''}.${started.movedTo ? ` Moved sc-${started.storyId} to ${started.movedTo}.` : ''}`)
+      if (started.movedTo) void loadStories()
     }),
     plugin.on('shortcut.workspaceFailed', (failed) => {
       finishStart(failed.storyId)
@@ -1372,9 +1380,9 @@ function ownersText(s: StorySummary): string | undefined {
   return s.owners.length ? s.owners.join(', ') : 'Unowned'
 }
 
-const TYPE_ICON: Record<string, 'bug' | 'star' | 'wrench'> = { bug: 'bug', feature: 'star', chore: 'wrench' }
+const TYPE_ICON: Record<string, 'bug' | 'puzzle' | 'wrench'> = { bug: 'bug', feature: 'puzzle', chore: 'wrench' }
 
-function typeIcon(type: string | undefined): 'bug' | 'star' | 'wrench' | 'file-text' {
+function typeIcon(type: string | undefined): 'bug' | 'puzzle' | 'wrench' | 'file-text' {
   return (type && TYPE_ICON[type]) || 'file-text'
 }
 
@@ -1464,8 +1472,12 @@ function CollapseAllButton({ keys }: { keys: string[] }) {
 
 const SEARCH_HELP_URL = 'https://help.shortcut.com/hc/en-us/articles/360000046646'
 
+const MAX_SHOWN_STORIES = 300
+
 function StoryList() {
-  const list = read(stories)
+  const all = read(stories)
+  const list = all && all.length > MAX_SHOWN_STORIES ? all.slice(0, MAX_SHOWN_STORIES) : all
+  const capped = Boolean(all && all.length >= MAX_SHOWN_STORIES)
   const edited = searchEdited()
   const pending = read(searchDraft).trim() !== read(searchQuery).trim()
   const rejected = read(queryError)?.message
@@ -1587,9 +1599,9 @@ function StoryList() {
         {list && list.length > 0 ? (
           <Row gap="sm" align="center" justify="between">
             <Text muted size="xs">
-              {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
+              {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.${capped ? ' Narrow the search to see the rest.' : ''}` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
             </Text>
-            {read(nextPage) ? (
+            {read(nextPage) && !capped ? (
               <Button size="xs" variant="ghost" disabled={read(loadingMore) || read(loadingList)} onPress={loadMoreStories}>
                 {read(loadingMore) ? 'Loading…' : 'Show more'}
               </Button>
@@ -1760,6 +1772,8 @@ function canLinkCurrent(linked: LinkedWorkspace[]): boolean {
 const startAnother = atom(false)
 
 function StartWorkspaceForm() {
+  const story = read(detail)
+  const started = story ? startedState(story) : null
   return (
     <Stack gap="md">
       <Stack gap="sm">
@@ -1785,7 +1799,10 @@ function StartWorkspaceForm() {
         <Button icon="rocket" disabled={read(busy) || !read(launchProject)} onPress={startWorkspace}>
           Start workspace
         </Button>
-        <Switch label="Switch to it" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
+        <Stack gap="xs" align="end">
+          <Switch label="Switch to it" checked={read(launchActivate)} onChange={(v) => set(launchActivate, v)} />
+          {started ? <Switch label={`Move to ${started.name}`} checked={read(launchMove)} onChange={(v) => set(launchMove, v)} /> : null}
+        </Stack>
       </Row>
     </Stack>
   )

@@ -182,7 +182,8 @@ test('lists my stories, opens one, changes state and links the workspace', async
     storyId: 123,
     orcaProjectId: 'github:acme/api',
     agent: 'claude',
-    activate: true
+    activate: true,
+    moveTo: null
   })
   assert.ok(view.summary().some((line) => line.includes('Creating sc-123-fix-token-refresh')) || JSON.stringify(view.tree()).includes('Creating sc-123-fix-token-refresh'))
   assert.equal(view.find({ text: 'Start workspace' }), null)
@@ -986,6 +987,18 @@ test('a failed status check shows no endless spinner', async () => {
   await view.unmount()
 })
 
+test('a very long list shows its first 300 stories and asks to narrow the search', async () => {
+  const many = Array.from({ length: 450 }, (_, i) => ({ ...SUMMARY, id: 1000 + i, name: `Story ${i}` }))
+  const view = await mount(panel, {
+    host: testHost({ requests: { 'shortcut.stories': () => ({ stories: many, total: 900, next: 'page-2' }) } })
+  })
+  assert.deepEqual(view.errors, [])
+  assert.ok(view.find({ text: 'Showing 300 of 900 stories. Narrow the search to see the rest.' }), view.summary().join('; '))
+  assert.equal(view.find({ type: 'Button', text: 'Show more' }), null)
+  assert.equal(view.find({ type: 'ListItem', text: /^Story 300\b/ }), null)
+  await view.unmount()
+})
+
 test('a reload keeps the pages already shown', async () => {
   const asked: { query: string; next?: string; size?: number }[] = []
   const second = { ...SUMMARY, id: 124, name: 'Second page story' }
@@ -1036,6 +1049,32 @@ test('saving is off while the box holds text that has not been run', async () =>
   await view.type({ label: 'Search stories' }, ' type:bug')
   assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
   assert.equal(view.find({ type: 'Button', text: 'Save as new view' })!.disabled, true)
+  await view.unmount()
+})
+
+test('starting a workspace can move an unstarted story to its first started state', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.press({ text: 'Start workspace' })
+  assert.equal((asked.find((a) => a.name === 'start')?.input as { moveTo: number | null }).moveTo, 502)
+  await view.unmount()
+  const asked2: { name: string; input: unknown }[] = []
+  const again = await mount(panel, { host: connectedHost(asked2) })
+  await again.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await again.toggle({ label: 'Move to In Progress' })
+  await again.press({ text: 'Start workspace' })
+  assert.equal((asked2.find((a) => a.name === 'start')?.input as { moveTo: number | null }).moveTo, null)
+  await again.unmount()
+})
+
+test('a story moved when its workspace starts is refreshed in the list', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked) })
+  const loads = asked.filter((a) => a.name === 'stories').length
+  await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-x', displayName: 'x', branch: 'ada/sc-123-x', warning: null, movedTo: 'In Progress' })
+  assert.equal(asked.filter((a) => a.name === 'stories').length, loads + 1)
+  assert.ok(view.find({ text: /Moved sc-123 to In Progress/ }))
   await view.unmount()
 })
 
@@ -1271,7 +1310,7 @@ test('colours each story state and marks the type with an icon', async () => {
     assert.ok(tree.includes(`{"type":"Text","props":{"tone":"${tone}","size":"xs","weight":"medium"},"children":["${state}"]}`), state)
   }
   assert.ok(tree.includes('{"type":"Text","props":{"muted":true,"size":"xs"},"children":["Backlog"]}'))
-  assert.ok(tree.includes('"icon":"bug"') && tree.includes('"icon":"star"') && tree.includes('"icon":"wrench"'))
+  assert.ok(tree.includes('"icon":"bug"') && tree.includes('"icon":"puzzle"') && tree.includes('"icon":"wrench"'))
   assert.deepEqual(view.warnings, [])
   await view.unmount()
 })

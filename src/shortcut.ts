@@ -240,9 +240,16 @@ export class ShortcutClient {
     }
   }
 
+  private workspaceSlug: string | null = null
+
   async currentMember(): Promise<WorkspaceMember> {
-    const m = await this.request<{ id: string; mention_name: string; name: string }>('GET', '/member')
+    const m = await this.request<{ id: string; mention_name: string; name: string; workspace2?: { url_slug?: string } }>('GET', '/member')
+    this.workspaceSlug = m.workspace2?.url_slug ?? this.workspaceSlug
     return { id: m.id, mentionName: m.mention_name, name: m.name }
+  }
+
+  storyUrl(id: number): string | null {
+    return this.workspaceSlug ? `https://app.shortcut.com/${encodeURIComponent(this.workspaceSlug)}/story/${id}` : null
   }
 
   private async loadMembers(): Promise<Map<string, string>> {
@@ -348,12 +355,11 @@ export class ShortcutClient {
   }
 
   async getStory(id: number): Promise<StoryDetail> {
-    const [story, workflows, states, members] = await Promise.all([
-      this.request<RawStory>('GET', `/stories/${id}`),
-      this.workflows.get(),
-      this.states(),
-      this.loadMembers()
-    ])
+    return this.toDetail(await this.request<RawStory>('GET', `/stories/${id}`))
+  }
+
+  private async toDetail(story: RawStory): Promise<StoryDetail> {
+    const [workflows, states, members] = await Promise.all([this.workflows.get(), this.states(), this.loadMembers()])
     const workflow = workflows.find((w) => w.id === story.workflow_id)
     const epics = await this.epics([story])
     return {
@@ -410,8 +416,10 @@ export class ShortcutClient {
       requested_by_id?: string
       epic_id?: number | null
     }
-  ): Promise<void> {
-    await this.request('PUT', `/stories/${id}`, fields)
+  ): Promise<StoryDetail | null> {
+    const story = await this.request<RawStory>('PUT', `/stories/${id}`, fields)
+    const complete = ['comments', 'tasks', 'pull_requests', 'branches', 'owner_ids'].every((key) => Array.isArray((story as unknown as Record<string, unknown> | undefined)?.[key]))
+    return complete ? this.toDetail(story).catch(() => null) : null
   }
 
   async replaceDescription(id: number, from: string, to: string): Promise<void> {

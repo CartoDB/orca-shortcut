@@ -9,7 +9,7 @@ async function waitFor(check: () => boolean): Promise<void> {
 
 const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write']
 
-async function setup(options: { secrets?: Record<string, string>; storage?: Record<string, never>; settings?: Record<string, string>; shortcut?: Parameters<typeof fakeShortcut>[0] } = {}) {
+async function setup(options: { secrets?: Record<string, string>; storage?: Record<string, never>; settings?: Record<string, string | boolean>; results?: Record<string, unknown>; shortcut?: Parameters<typeof fakeShortcut>[0] } = {}) {
   const shortcut = fakeShortcut(options.shortcut)
   main.setFetch(shortcut.fetchImpl)
   const orcaCalls: string[][] = []
@@ -30,7 +30,8 @@ async function setup(options: { secrets?: Record<string, string>; storage?: Reco
     capabilities: CAPABILITIES,
     secrets: options.secrets ?? { apiToken: 'good-token' },
     storage: options.storage ?? {},
-    settings: { limit: 25, launchInstructions: '', ...options.settings }
+    settings: { limit: 25, launchInstructions: '', ...options.settings },
+    ...(options.results ? { results: options.results } : {})
   })
   const worker = await mountWorker(main, {
     host,
@@ -331,6 +332,84 @@ test('suggests the project of the current workspace', async () => {
   await worker.deactivate()
 })
 
+const LINKED_WORKSPACES = {
+  'workspace.list': {
+    workspaces: [{ id: 'w-1', kind: 'worktree', name: 'sc-123-fix', path: '/w/sc-123-fix', branch: 'refs/heads/ada/sc-123-fix', hostId: null }],
+    truncated: false
+  }
+}
+
+const LAUNCH = { agent: 'claude', workspaceId: 'w-1', workspaceKind: 'worktree' as const, command: 'claude', env: {} }
+
+test('agents started in a linked workspace get the story in their environment', async () => {
+  const { worker } = await setup({ results: LINKED_WORKSPACES })
+  const decision = await worker.hooks.fire('agent.launch.before', LAUNCH)
+  assert.equal(decision.kind, 'continue')
+  assert.deepEqual(decision.kind === 'continue' ? decision.event.env : null, {
+    SHORTCUT_STORY_ID: '123',
+    SHORTCUT_STORY_URL: 'https://app.shortcut.com/acme/story/123'
+  })
+  const other = await worker.hooks.fire('agent.launch.before', { ...LAUNCH, workspaceId: 'w-unknown' })
+  assert.deepEqual(other.kind === 'continue' ? other.event.env : null, {})
+  await worker.deactivate()
+})
+
+test('the story environment comes from local links only and keeps variables already set', async () => {
+  const { worker, shortcut, orcaCalls } = await setup({ results: LINKED_WORKSPACES })
+  const decision = await worker.hooks.fire('agent.launch.before', { ...LAUNCH, env: { SHORTCUT_STORY_ID: 'mine', OTHER: 'x' } })
+  assert.deepEqual(decision.kind === 'continue' ? decision.event.env : null, {
+    SHORTCUT_STORY_ID: 'mine',
+    SHORTCUT_STORY_URL: 'https://app.shortcut.com/acme/story/123',
+    OTHER: 'x'
+  })
+  assert.equal(shortcut.calls.filter((c) => c.path.startsWith('/stories/')).length, 0)
+  assert.equal(orcaCalls.filter((args) => args[0] === 'worktree').length, 0)
+  await worker.deactivate()
+})
+
+test('the story environment can be turned off', async () => {
+  const { worker } = await setup({ results: LINKED_WORKSPACES, settings: { agentStoryEnv: false } })
+  const decision = await worker.hooks.fire('agent.launch.before', LAUNCH)
+  assert.deepEqual(decision.kind === 'continue' ? decision.event.env : null, {})
+  await worker.deactivate()
+})
+
+test('a state change uses the story Shortcut returns instead of fetching it again', async () => {
+  const { worker, shortcut } = await setup()
+  await worker.request('shortcut.story', { id: 123 })
+  const before = shortcut.calls.length
+  const { story } = await worker.request('shortcut.setState', { id: 123, stateId: 502 })
+  assert.equal(story?.stateName, 'In Progress')
+  assert.deepEqual(shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`), ['PUT /stories/123'])
+  assert.equal((await worker.request('shortcut.story', { id: 123 })).stateName, 'In Progress')
+  assert.deepEqual(shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`), ['PUT /stories/123'])
+  assert.ok(worker.posts.some((p) => p.event === 'shortcut.storyChanged'))
+  await worker.deactivate()
+})
+
+test('a slim update answer falls back to fetching the story', async () => {
+  const { worker } = await setup()
+  const shortcut = fakeShortcut()
+  const { fetchImpl } = shortcut
+  main.setFetch((async (input: string | URL | Request, init?: RequestInit) =>
+    init?.method === 'PUT' ? new Response(JSON.stringify({ id: 123 }), { status: 200 }) : fetchImpl(input, init)) as typeof fetch)
+  const { story } = await worker.request('shortcut.setState', { id: 123, stateId: 502 })
+  assert.equal(story?.id, 123)
+  assert.equal(shortcut.calls.filter((c) => c.method === 'GET' && c.path === '/stories/123').length, 1)
+  await worker.deactivate()
+})
+
+test('starting a workspace can move an unstarted story to a started state', async () => {
+  const { worker, shortcut } = await setup()
+  await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false, moveTo: 502 })
+  await waitFor(() => worker.posts.some((p) => p.event === 'shortcut.workspaceStarted'))
+  const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { movedTo: string | null }
+  assert.equal(started.movedTo, 'In Progress')
+  const put = shortcut.calls.find((c) => c.method === 'PUT' && c.path === '/stories/123')
+  assert.deepEqual(put?.body, { workflow_state_id: 502 })
+  await worker.deactivate()
+})
+
 test('start workspace answers at once and reports the created worktree by event', async () => {
   const { worker, orcaCalls, host } = await setup()
   const accepted = await worker.request('shortcut.startWorkspace', {
@@ -346,7 +425,8 @@ test('start workspace answers at once and reports the created worktree by event'
     name: 'sc-123-fix-token-refresh',
     displayName: 'sc-123-fix-token-refresh',
     branch: 'ada/sc-123-fix-token-refresh',
-    warning: null
+    warning: null,
+    movedTo: null
   })
   const args = orcaCalls.find((a) => a[1] === 'create')!
   const flag = (name: string) => args[args.indexOf(name) + 1]
@@ -441,6 +521,26 @@ test('the status bar names a linked story before its state arrives', async () =>
   await worker.emit('workspace.changed', { context: { branch: 'feature/x', displayName: 'x', terminals: [] } })
   const texts = host.callsOf('statusBar.update').map((call) => (call as { text?: string }).text)
   assert.deepEqual(texts.slice(-2), ['sc-123', 'sc-123 · Ready'])
+  await worker.deactivate()
+})
+
+test('the status bar names a branch story before Shortcut confirms it', async () => {
+  const { worker, host } = await setup()
+  await worker.emit('workspace.changed', { context: { branch: 'ada/sc-123-fix', displayName: 'x', terminals: [] } })
+  const texts = host.callsOf('statusBar.update').map((call) => (call as { text?: string }).text)
+  assert.deepEqual(texts.slice(-2), ['sc-123', 'sc-123 · Ready'])
+  await worker.deactivate()
+})
+
+test('the agent hook sends the story id at once even while Shortcut is slow', async () => {
+  const { worker } = await setup({ results: LINKED_WORKSPACES })
+  const { fetchImpl } = fakeShortcut()
+  main.setFetch(((input: string | URL | Request, init?: RequestInit) =>
+    String(input).endsWith('/member') ? new Promise<Response>(() => undefined) : fetchImpl(input, init)) as typeof fetch)
+  const started = Date.now()
+  const decision = await worker.hooks.fire('agent.launch.before', LAUNCH)
+  assert.ok(Date.now() - started < 500)
+  assert.equal(decision.kind === 'continue' ? decision.event.env.SHORTCUT_STORY_ID : null, '123')
   await worker.deactivate()
 })
 

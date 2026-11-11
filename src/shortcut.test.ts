@@ -73,7 +73,7 @@ test('updates and comments with the documented payloads', async () => {
   await client.updateStory(123, { workflow_state_id: 502 })
   await client.addComment(123, 'PR: https://github.com/acme/api/pull/1')
   assert.deepEqual(
-    calls.map((c) => [c.method, c.path, c.body]),
+    calls.filter((c) => c.method !== 'GET').map((c) => [c.method, c.path, c.body]),
     [
       ['PUT', '/stories/123', { workflow_state_id: 502 }],
       ['POST', '/stories/123/comments', { text: 'PR: https://github.com/acme/api/pull/1' }]

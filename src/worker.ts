@@ -19,6 +19,10 @@ import { defaultViews, OPEN_REQUEST_KEY, readErrorCode, VIEWS_KEY, tagErrorCode,
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
+function isStoryDetail(value: unknown, id: number): value is StoryDetail {
+  return typeof value === 'object' && value !== null && (value as StoryDetail).id === id && Array.isArray((value as StoryDetail).comments)
+}
+
 const TOKEN = 'apiToken'
 const LINKS = 'links'
 const IGNORED = 'ignoredMatches'
@@ -27,7 +31,8 @@ const STATUS_REFRESH_MS = 5 * 60_000
 const WORKTREE_CACHE_MS = 15_000
 const PROJECT_CACHE_MS = 30_000
 const STORY_CACHE_MS = 60_000
-const MAX_RELOADED_STORIES = 1000
+const MAX_RELOADED_STORIES = 300
+const AGENT_ENV_BUDGET_MS = 1_500
 const JUST_FETCHED_MS = 2_000
 const REFRESH_AFTER_WRITE_MS = 8_000
 
@@ -206,26 +211,22 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function currentWorkspaceStory(branch: string | null, displayName: string | null): Promise<WorkspaceStory | null> {
     const key = shortBranch(branch)
     if (!key) return null
-    const linked = manualLink(await links(), key)
+    const [all, ignored] = await Promise.all([links(), ignoredMatches()])
+    const linked = manualLink(all, key)
     if (linked) return linked
-    const [pr, ignored] = await Promise.all([
-      worktrees.get().then(
-        (all) => findWorktree(all, key, displayName)?.currentPullRequest ?? null,
-        (error): WorktreePullRequest | null => {
-          logUnlessUnsupported('workspace story', error)
-          return null
-        }
-      ),
-      ignoredMatches()
-    ])
-    const titleIds = storyIdsFromText(pr?.title).filter((id) => !isIgnored(ignored, key, id))
     const rawBranchId = storyIdFromBranch(key)
     const branchId = rawBranchId !== null && !isIgnored(ignored, key, rawBranchId) ? rawBranchId : null
+    const branchCheck = branchId !== null ? storyStatus(branchId) : Promise.resolve('missing' as const)
+    const pr = await worktrees.get().then(
+      (all) => findWorktree(all, key, displayName)?.currentPullRequest ?? null,
+      (error): WorktreePullRequest | null => {
+        logUnlessUnsupported('workspace story', error)
+        return null
+      }
+    )
+    const titleIds = storyIdsFromText(pr?.title).filter((id) => !isIgnored(ignored, key, id))
     const candidates = titleIds.filter((id) => id !== branchId)
-    const [branchStatus, ...titleStatuses] = await Promise.all([
-      branchId !== null ? storyStatus(branchId) : Promise.resolve('missing' as const),
-      ...candidates.map((id) => storyStatus(id))
-    ])
+    const [branchStatus, ...titleStatuses] = await Promise.all([branchCheck, ...candidates.map((id) => storyStatus(id))])
     const prIds = candidates.filter((_, i) => titleStatuses[i] === 'exists')
     const viaPr = pr?.number !== null && pr?.number !== undefined ? { pullRequest: pr.number } : {}
     if (branchId !== null && branchStatus !== 'missing') {
@@ -260,10 +261,24 @@ export default function activate(orca: OrcaWorkerApi): void {
   let statusStoryIds: number[] = []
   let statusDrawn: number | null = null
 
+  async function localStoryId(branch: string | null): Promise<number | null> {
+    const key = shortBranch(branch)
+    if (!key) return null
+    const [all, ignored] = await Promise.all([links(), ignoredMatches()])
+    return linkedStory(key, all, ignored)?.storyId ?? null
+  }
+
   async function updateStatusBar(): Promise<void> {
     const seq = ++statusSeq
     try {
-      const linked = (await hasToken()) ? await currentWorkspaceStory(currentBranch, currentDisplayName) : null
+      const token = await hasToken()
+      const early = token ? await localStoryId(currentBranch) : null
+      if (seq !== statusSeq) return
+      if (early !== null && !stories.peek(early) && statusDrawn !== early) {
+        statusDrawn = early
+        await orca.host.call('statusBar.update', { id: STATUS_ITEM, visible: true, text: `sc-${early}`, tooltip: `sc-${early} (Shortcut story)`, tone: 'neutral' })
+      }
+      const linked = token ? await currentWorkspaceStory(currentBranch, currentDisplayName) : null
       if (seq !== statusSeq) return
       statusStoryIds = linked ? [linked.storyId, ...(linked.otherStoryIds ?? [])] : []
       if (!linked) {
@@ -303,6 +318,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     stories.delete(id)
     orca.panels.post('shortcut.storyChanged', { id })
     if (statusStoryIds.includes(id)) void updateStatusBar()
+  }
+
+  function replaceStory(story: StoryDetail): void {
+    stories.set(story.id, story)
+    orca.panels.post('shortcut.storyChanged', { id: story.id })
+    if (statusStoryIds.includes(story.id)) void updateStatusBar()
   }
 
   async function storyChanged(id: number): Promise<{ story: StoryDetail | null }> {
@@ -409,7 +430,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   async function written(id: number, write: (c: ShortcutClient) => Promise<unknown>, landed?: Landed): Promise<{ story: StoryDetail | null }> {
     const c = await client()
     try {
-      await write(c)
+      const result = await write(c)
+      if (isStoryDetail(result, id)) {
+        replaceStory(result)
+        return { story: result }
+      }
     } catch (error) {
       const recovered =
         landed?.on.includes(errorParts(error).errorCode) &&
@@ -462,8 +487,10 @@ export default function activate(orca: OrcaWorkerApi): void {
       const fields: { requested_by_id?: string; epic_id?: number | null } = {}
       if (requesterId) fields.requested_by_id = requesterId
       if (epicId !== undefined) fields.epic_id = epicId
-      if (Object.keys(fields).length > 0) await c.updateStory(id, fields)
+      const updated = Object.keys(fields).length > 0 ? await c.updateStory(id, fields) : null
+      if (!addOwner && !removeOwner) return updated
       await c.changeOwners(id, addOwner ? [addOwner] : [], removeOwner ? [removeOwner] : [])
+      return null
     })
   )
 
@@ -482,6 +509,32 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('shortcut.startsInProgress', () => ({ storyIds: [...starting] }))
 
   handle('shortcut.setTask', ({ id, taskId, complete }) => written(id, (c) => c.setTaskComplete(id, taskId, complete)))
+
+  async function storyForWorkspace(workspaceId: string): Promise<{ id: number; url: string | null } | null> {
+    const { workspaces } = await orca.host.call('workspace.list', {})
+    const id = await localStoryId(workspaces.find((w) => w.id === workspaceId)?.branch ?? null)
+    if (id === null) return null
+    return { id, url: stories.peek(id)?.url ?? (await client()).storyUrl(id) }
+  }
+
+  orca.hooks.on('agent.launch.before', async (event, next) => {
+    if (!event.workspaceId || (await orca.settings.get('agentStoryEnv')) === false || !(await hasToken())) return next()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), AGENT_ENV_BUDGET_MS)
+    })
+    try {
+      const found = await Promise.race([storyForWorkspace(event.workspaceId), late])
+      if (found === 'late') orca.log(`agent launch: finding the story of ${event.workspaceId} took over ${AGENT_ENV_BUDGET_MS} ms; started without it`)
+      if (!found || found === 'late') return next()
+      return next({ ...event, env: { SHORTCUT_STORY_ID: String(found.id), ...(found.url ? { SHORTCUT_STORY_URL: found.url } : {}), ...event.env } })
+    } catch (error) {
+      logError('story for agent launch', error)
+      return next()
+    } finally {
+      clearTimeout(timer)
+    }
+  })
 
   handle('shortcut.workspaceStory', async ({ branch, displayName }) => ({
     story: await currentWorkspaceStory(branch, displayName ?? null)
@@ -649,7 +702,17 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { projects, currentProjectId }
   })
 
-  async function runStart(story: StoryDetail, name: string, options: Omit<CreateWorktreeOptions, 'name' | 'prompt' | 'comment'>) {
+  async function moveToStarted(storyId: number, stateId: number): Promise<string | null> {
+    const fresh = await stories.get(storyId, 0)
+    const target = fresh.workflowStates.find((s) => s.id === stateId)
+    if (!target || target.type !== 'started' || (fresh.stateType !== 'unstarted' && fresh.stateType !== 'backlog')) return null
+    const updated = await (await client()).updateStory(storyId, { workflow_state_id: stateId })
+    if (updated) replaceStory(updated)
+    else invalidateStory(storyId)
+    return target.name
+  }
+
+  async function runStart(story: StoryDetail, name: string, options: Omit<CreateWorktreeOptions, 'name' | 'prompt' | 'comment'>, moveTo: number | null) {
     try {
       const created = await createWorktree(orcaRun, {
         ...options,
@@ -668,13 +731,23 @@ export default function activate(orca: OrcaWorkerApi): void {
           warning = [warning, `The workspace was created, but linking it to sc-${story.id} failed; link it from the story.`].filter(Boolean).join(' ')
         }
       }
+      let movedTo: string | null = null
+      if (moveTo !== null) {
+        try {
+          movedTo = await moveToStarted(story.id, moveTo)
+        } catch (error) {
+          logError(`move sc-${story.id} to started`, error)
+          warning = [warning, `The workspace was created, but moving sc-${story.id} failed: ${errorParts(error).errorDetail}`].filter(Boolean).join(' ')
+        }
+      }
       orca.log(`startWorkspace sc-${story.id} -> ${created.branch ?? '?'}`)
       orca.panels.post('shortcut.workspaceStarted', {
         storyId: story.id,
         name,
         displayName: created.displayName,
         branch: created.branch,
-        warning
+        warning,
+        movedTo
       })
     } catch (error) {
       const parts = errorParts(error)
@@ -685,18 +758,18 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  handle('shortcut.startWorkspace', async ({ storyId, orcaProjectId, agent, activate }) => {
+  handle('shortcut.startWorkspace', async ({ storyId, orcaProjectId, agent, activate, moveTo }) => {
     if (starting.has(storyId)) throw new ShortcutError('start_in_progress', `sc-${storyId} is already being started`)
     starting.add(storyId)
     let story: StoryDetail
     try {
-      story = await (await client()).getStory(storyId)
+      story = await stories.get(storyId)
     } catch (error) {
       starting.delete(storyId)
       throw error
     }
     const name = workspaceNameFor(story)
-    void runStart(story, name, { projectId: orcaProjectId, agent, activate })
+    void runStart(story, name, { projectId: orcaProjectId, agent, activate }, moveTo ?? null)
     return { accepted: true as const, name }
   })
 
