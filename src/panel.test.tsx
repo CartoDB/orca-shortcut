@@ -4,7 +4,7 @@ import { STORY } from './fixtures'
 import { tagErrorCode } from './protocol'
 import * as panel from './panel'
 
-const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write']
+const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write', 'workspace:create', 'agent:launch', 'agent:read']
 const SUMMARY = { ...STORY }
 
 const DEFAULT_REQUESTS = {
@@ -20,11 +20,12 @@ function connectedHost(
   asked: { name: string; input: unknown }[] = [],
   options: {
     story?: typeof STORY
-    workspaces?: { id: string; displayName: string; branch: string; source: 'link' | 'branch' }[]
+    workspaces?: { id: string; displayName: string; branch: string; source: 'link' | 'branch'; agent?: 'working' | 'permission' | 'done' }[]
     storage?: NonNullable<Parameters<typeof mockHost>[0]>['storage']
     writesWithoutStory?: boolean
     failEdit?: string
     starting?: number[]
+    failWorkspaces?: boolean
   } = {}
 ) {
   let story = { ...(options.story ?? STORY) }
@@ -41,23 +42,35 @@ function connectedHost(
         log('stories')(input)
         return { stories: [SUMMARY], total: 1 }
       },
-      'shortcut.story': () => story,
+      'shortcut.story': (input) => {
+        log('story')(input)
+        return story
+      },
       'shortcut.setState': (input) => {
         log('setState')(input)
         const state = story.workflowStates.find((s) => s.id === input.stateId)!
         story = { ...story, stateId: state.id, stateName: state.name, stateType: state.type }
         return { story }
       },
-      'shortcut.workspaceStory': () => ({ story: link }),
+      'shortcut.workspaceStory': (input) => (log('workspaceStory')(input), { story: link }),
       'shortcut.startsInProgress': () => ({ storyIds: options.starting ?? [] }),
-      'shortcut.storyWorkspaces': ({ storyId }) => ({
+      'shortcut.storyWorkspaces': ({ storyId }) => {
+        log('storyWorkspaces')({ storyId })
+        if (options.failWorkspaces) throw Object.assign(new Error('ssh host unreachable'), { code: 'unavailable' })
+        return {
         workspaces: [
-          ...(options.workspaces ?? []),
+          ...(options.workspaces ?? []).map(({ agent: _agent, ...w }) => w),
           ...(link && link.storyId === storyId
             ? [{ id: 'w-main', displayName: 'main work', branch: 'ada/main-work', source: 'link' as const }]
             : [])
-        ]
-      }),
+          ]
+        }
+      },
+      'shortcut.agentStatus': ({ ids }) => {
+        log('agentStatus')({ ids })
+        if (options.failWorkspaces) throw Object.assign(new Error('ssh host unreachable'), { code: 'unavailable' })
+        return { agents: Object.fromEntries((options.workspaces ?? []).filter((w) => ids.includes(w.id)).map((w) => [w.id, w.agent ?? null])) }
+      },
       'shortcut.openWorkspace': (input) => {
         log('open')(input)
         return { opened: true }
@@ -1537,5 +1550,126 @@ test('collapses and expands all epic sections from the list heading', async () =
   assert.deepEqual(openStates(), [false, false])
   await view.press({ label: 'Expand all epics' })
   assert.deepEqual(openStates(), [true, true])
+  await view.unmount()
+})
+
+test("a linked workspace shows its agent's status and reloads once for a burst of its own agent's changes", async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
+  const view = await mount(panel, { host: connectedHost(asked, options) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  assert.ok(view.find({ type: 'Badge', text: 'Agent working' }))
+  const loads = () => asked.filter((a) => a.name === 'agentStatus').length
+  const fullLoads = asked.filter((a) => a.name === 'storyWorkspaces').length
+  const before = loads()
+  options.workspaces = [{ ...options.workspaces![0], agent: 'permission' }]
+  const event = (workspaceListId?: string) => ({ workspaceId: null, ...(workspaceListId ? { workspaceListId } : {}), paneKey: 'p', state: 'blocked' as const, receivedAt: 1 })
+  await view.emit('agent.status.changed', event('w-other'))
+  await view.emit('agent.status.changed', event())
+  await new Promise((resolve) => setTimeout(resolve, 1_100))
+  await view.settled()
+  assert.equal(loads(), before)
+  await view.emit('agent.status.changed', event('w-a'))
+  await view.emit('agent.status.changed', event('w-a'))
+  await new Promise((resolve) => setTimeout(resolve, 1_100))
+  await view.settled()
+  assert.equal(loads(), before + 1)
+  assert.equal(asked.filter((a) => a.name === 'storyWorkspaces').length, fullLoads)
+  assert.deepEqual(asked.filter((a) => a.name === 'agentStatus').at(-1)?.input, { ids: ['w-a'] })
+  assert.ok(view.find({ type: 'Badge', text: 'Needs permission' }))
+  await view.unmount()
+})
+
+test("a failed workspace refresh keeps the story's workspaces instead of offering to start another", async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'done' }] }
+  const view = await mount(panel, { host: connectedHost(asked, options) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  options.failWorkspaces = true
+  await view.post('shortcut.linksChanged', { branch: 'ada/other' })
+  await view.emit('agent.status.changed', { workspaceId: null, workspaceListId: 'w-a', paneKey: 'p', state: 'working', receivedAt: 1 })
+  await new Promise((resolve) => setTimeout(resolve, 1_100))
+  await view.settled()
+  assert.ok(view.find({ type: 'Badge', text: 'Agent done' }))
+  assert.ok(view.find({ text: 'sc-123-a' }))
+  assert.equal(view.find({ text: 'Start workspace' }), null)
+  assert.ok(view.find({ text: /Couldn't check which workspaces/ }))
+  await view.unmount()
+})
+
+test('a start-form choice not to move stories carries over to the setting', async () => {
+  const host = connectedHost()
+  const view = await mount(panel, { host, persisted: { plugin: { 'shortcut.moveOnStart': false } } })
+  await view.settled()
+  assert.equal(host.data().settings.moveOnStart, false)
+  assert.equal(view.persisted.plugin['shortcut.moveOnStart'], null)
+  await view.unmount()
+  const kept = connectedHost()
+  const again = await mount(panel, { host: kept, persisted: { plugin: { 'shortcut.moveOnStart': true } } })
+  await again.settled()
+  assert.equal(kept.data().settings.moveOnStart, undefined)
+  assert.equal(again.persisted.plugin['shortcut.moveOnStart'], null)
+  await again.unmount()
+})
+
+test('a story the worker already holds is reloaded from its cache, not refetched', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.post('shortcut.storyChanged', { id: 123, cached: true })
+  assert.deepEqual(asked.filter((a) => a.name === 'story').at(-1)?.input, { id: 123, fresh: false })
+  await view.post('shortcut.storyChanged', { id: 123 })
+  assert.deepEqual(asked.filter((a) => a.name === 'story').at(-1)?.input, { id: 123, fresh: true })
+  await view.unmount()
+})
+
+test('a started workspace that is the focused one refreshes the focused story', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const view = await mount(panel, { host: connectedHost(asked) })
+  await view.emit('workspace.changed', { context: { branch: 'ada/brave-otter', displayName: 'brave-otter', terminals: [] } })
+  const lookups = () => asked.filter((a) => a.name === 'workspaceStory').length
+  const before = lookups()
+  await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-x', displayName: 'brave-otter', branch: 'ada/brave-otter', warning: null, movedTo: null })
+  assert.equal(lookups(), before + 1)
+  await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-y', displayName: 'other', branch: 'ada/other', warning: null, movedTo: null })
+  assert.equal(lookups(), before + 1)
+  await view.unmount()
+})
+
+test('every workspace load reads agent status after the list, so a change during the load still shows', async () => {
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
+  const view = await mount(panel, { host: connectedHost([], options) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  assert.ok(view.find({ type: 'Badge', text: 'Agent working' }))
+  options.workspaces = [{ ...options.workspaces![0], agent: 'permission' }]
+  await view.post('shortcut.linksChanged', { branch: 'ada/other' })
+  assert.ok(view.find({ type: 'Badge', text: 'Needs permission' }))
+  assert.equal(view.find({ type: 'Badge', text: 'Agent working' }), null)
+  await view.unmount()
+})
+
+test('a removed workspace leaves the story', async () => {
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'done' }] }
+  const view = await mount(panel, { host: connectedHost([], options) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  options.workspaces = []
+  await view.emit('workspace.removed', { workspaceId: 'raw', workspaceListId: 'w-a', kind: 'worktree', path: '/w/a' })
+  assert.equal(view.find({ text: 'sc-123-a' }), null)
+  await view.unmount()
+})
+
+test('an unlinked workspace leaves the list even when the reload fails', async () => {
+  const options: Parameters<typeof connectedHost>[1] = {
+    workspaces: [
+      { id: 'w-l', displayName: 'linked one', branch: 'ada/linked', source: 'link' },
+      { id: 'w-b', displayName: 'sc-123-b', branch: 'ada/sc-123-b', source: 'branch' }
+    ]
+  }
+  const view = await mount(panel, { host: connectedHost([], options) })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  options.failWorkspaces = true
+  await view.press({ label: 'Unlink linked one' })
+  assert.equal(view.find({ text: 'linked one' }), null)
+  assert.ok(view.find({ text: 'sc-123-b' }))
   await view.unmount()
 })

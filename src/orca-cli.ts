@@ -1,8 +1,5 @@
-import { byName } from './cache'
 import { shortBranch } from './context'
-import { CREATE_TIMEOUT_MS } from './limits'
 import { ShortcutError } from './shortcut'
-import type { OrcaProject } from './protocol'
 
 export type OrcaRunner = (args: string[], timeoutMs?: number) => Promise<any>
 
@@ -53,7 +50,7 @@ async function runOnce(cli: string, args: string[], timeoutMs: number): Promise<
   }
   if (failure?.killed) throw new ShortcutError('timeout', `${command} did not finish in ${timeoutMs / 1000} s`)
   if (isMissing(failure)) throw failure
-  let data: { ok?: unknown; result?: unknown; error?: { code?: string; message?: string; data?: Record<string, unknown> } }
+  let data: { ok?: unknown; result?: unknown; error?: { code?: string; message?: string } }
   try {
     data = JSON.parse(stdout)
   } catch {
@@ -64,10 +61,7 @@ async function runOnce(cli: string, args: string[], timeoutMs: number): Promise<
   }
   if (!data.ok) {
     const code = data.error?.code ? ` (${data.error.code})` : ''
-    throw new ShortcutError('orca_cli', `${data.error?.message ?? 'orca returned an error'}${code}`, {
-      code: data.error?.code,
-      data: data.error?.data
-    })
+    throw new ShortcutError('orca_cli', `${data.error?.message ?? 'orca returned an error'}${code}`)
   }
   return data.result
 }
@@ -109,13 +103,6 @@ export const orcaRunner = (candidates: readonly string[], probeMs = 10_000): Orc
   }
 }
 
-export async function listProjects(run: OrcaRunner): Promise<OrcaProject[]> {
-  const result = await run(['project', 'list'])
-  return ((result?.projects ?? []) as { id: string; displayName?: string }[])
-    .map((p) => ({ id: p.id, name: p.displayName ?? p.id }))
-    .sort((a, b) => byName(a.name, b.name))
-}
-
 export interface WorktreePullRequest {
   url: string
   number: number | null
@@ -127,7 +114,6 @@ export interface WorktreePullRequests {
   branch: string
   displayName: string
   repo: string | null
-  projectId: string | null
   base: string | null
   pullRequests: WorktreePullRequest[]
   currentPullRequest: WorktreePullRequest | null
@@ -205,7 +191,6 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
         branch: shortBranch(w.branch),
         displayName: w.displayName ?? '',
         repo,
-        projectId: w.projectId ?? null,
         base: w.baseRef ? w.baseRef.replace(/^refs\/(?:heads|remotes\/[^/]+)\//, '') : null,
         pullRequests,
         currentPullRequest: current
@@ -236,52 +221,4 @@ export async function openOwnPanel(run: OrcaRunner): Promise<void> {
   const own = running.length > 1 ? (running.find((p) => p.isDev) ?? running[0]) : (running[0] ?? plugins[0])
   if (!own?.pluginKey) throw new ShortcutError('orca_cli', 'This plugin is not in orca plugin list')
   await run(['plugin', 'open', own.pluginKey, '--panel', PANEL_ID])
-}
-
-export interface CreateWorktreeOptions {
-  projectId: string
-  name: string
-  agent: string | null
-  prompt: string
-  comment: string
-  activate: boolean
-  retryLaunch?: string
-}
-
-export function createWorktreeArgs(o: CreateWorktreeOptions): string[] {
-  const args = ['worktree', 'create', '--project', o.projectId, '--name', o.name, '--no-parent', '--comment', o.comment]
-  if (o.agent) args.push('--agent', o.agent, `--prompt=${o.prompt}`)
-  if (o.activate) args.push('--activate')
-  if (o.retryLaunch) args.push('--retry-launch', o.retryLaunch)
-  return args
-}
-
-export interface CreatedWorktree {
-  displayName: string | null
-  branch: string | null
-  warning: string | null
-}
-
-
-export async function createWorktree(run: OrcaRunner, o: CreateWorktreeOptions): Promise<CreatedWorktree> {
-  let result: any
-  try {
-    result = await run(createWorktreeArgs(o), CREATE_TIMEOUT_MS)
-  } catch (error) {
-    const cli = error instanceof ShortcutError ? error.cli : undefined
-    const operationId = cli?.data?.operationId
-    if (!o.retryLaunch && cli?.code === 'agent_session_operation_unknown' && cli.data?.retrySafe === true && typeof operationId === 'string') {
-      return createWorktree(run, { ...o, retryLaunch: operationId })
-    }
-    if (cli?.code === 'agent_session_operation_unknown') {
-      throw new ShortcutError('launch_unknown', 'Orca could not confirm whether the workspace and agent started.', cli)
-    }
-    throw error
-  }
-  const wt = result?.worktree ?? null
-  return {
-    displayName: (wt?.displayName ?? null) as string | null,
-    branch: wt?.branch ? shortBranch(wt.branch) : null,
-    warning: typeof result?.warning === 'string' && result.warning.trim() ? result.warning.trim() : null
-  }
 }

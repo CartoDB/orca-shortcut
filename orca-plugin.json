@@ -13,7 +13,7 @@
     "alt": "The Shortcut mark on a dark tile beside the title \"Shortcut for Orca\" and the tagline \"Stories in your sidebar, tied to workspaces and agents\"."
   },
   "engines": {
-    "orca": ">=1.4.248"
+    "orca": ">=1.4.259"
   },
   "execution": "trusted-worker",
   "pluginApi": 1,
@@ -61,12 +61,12 @@
       {
         "key": "launchInstructions",
         "title": "Instructions for a new-workspace agent",
-        "description": "What the agent launched in a new workspace is asked to do. The story's title, description and latest comments are appended after it as untrusted data. Placeholders: {id} {url}. Leave empty for the default.",
+        "description": "What the agent launched in a new workspace is asked to do. The story's URL is added after it unless it already uses {url}; text past Orca's 4096-character prompt limit is cut first. Placeholders: {id} {url}. Leave empty for the default.",
         "type": "string",
         "default": "",
         "multiline": true,
         "maxLength": 4000,
-        "placeholder": "Work on Shortcut story sc-{id} ({url}). Its details follow."
+        "placeholder": "Work on Shortcut story sc-{id}. Read the story, its description and comments at {url}"
       },
       {
         "key": "moveOnStart",
@@ -126,6 +126,15 @@
     },
     {
       "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:launch"
+    },
+    {
+      "kind": "agent:read"
     }
   ]
 }

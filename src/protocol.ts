@@ -75,6 +75,7 @@ export interface LinkedWorkspace {
   branch: string
   source: 'link' | 'branch' | 'pr'
   pullRequest?: number
+  agent?: 'working' | 'permission' | 'done'
 }
 
 export interface StoryCodeRefs {
@@ -125,12 +126,16 @@ declare module 'orca' {
     'shortcut.unlink': { input: { branch: string; displayName?: string }; output: { story: WorkspaceStory | null } }
     'shortcut.ignoreMatch': { input: { branch: string; displayName?: string; storyId: number }; output: { story: WorkspaceStory | null } }
     'shortcut.orcaProjects': {
-      input: { branch?: string }
+      input: { branch?: string; displayName?: string }
       output: { projects: OrcaProject[]; currentProjectId: string | null }
     }
     'shortcut.storyWorkspaces': {
       input: { storyId: number; code?: StoryCodeRefs }
       output: { workspaces: LinkedWorkspace[]; errorCode?: string; errorDetail?: string }
+    }
+    'shortcut.agentStatus': {
+      input: { ids: string[] }
+      output: { agents: Record<string, LinkedWorkspace['agent'] | null> }
     }
     'shortcut.openWorkspace': { input: { workspaceId: string }; output: { opened: true } }
     'shortcut.openInOrca': { input: { url: string }; output: { opened: true } }
@@ -142,7 +147,7 @@ declare module 'orca' {
     'shortcut.startsInProgress': { output: { storyIds: number[] } }
   }
   interface PluginPanelEvents {
-    'shortcut.storyChanged': { id: number }
+    'shortcut.storyChanged': { id: number; cached?: boolean }
     'shortcut.linksChanged': { branch: string }
     'shortcut.workspaceStarted': StartedWorkspace
     'shortcut.workspaceFailed': FailedWorkspace

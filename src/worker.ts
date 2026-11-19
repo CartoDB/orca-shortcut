@@ -1,21 +1,19 @@
-import { ttlCache, ttlMap } from './cache'
+import { byName, ttlCache, ttlMap } from './cache'
+import type { HostParams, HostResult } from 'orca/host'
 import type { OrcaWorkerApi, PanelRequestContext } from 'orca/worker'
 import { buildLaunchPrompt, shortBranch, storyIdFromBranch, storyIdsFromText, storyRefs, workspaceNameFor } from './context'
 import {
-  createWorktree,
-  listProjects,
   listWorktreePullRequests,
   normalizePullRequestUrl,
   openBrowserTab,
   openOwnPanel,
   runOrcaJson,
-  type CreateWorktreeOptions,
   type OrcaRunner,
   repoFromUrl,
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { defaultViews, OPEN_REQUEST_KEY, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import { defaultViews, OPEN_REQUEST_KEY, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type OrcaProject, type StoryCodeRefs, type WorkspaceStory } from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -30,6 +28,7 @@ const STATUS_ITEM = 'story'
 const STATUS_REFRESH_MS = 5 * 60_000
 const WORKTREE_CACHE_MS = 15_000
 const PROJECT_CACHE_MS = 30_000
+const LISTED_CACHE_MS = 1_000
 const STORY_CACHE_MS = 60_000
 const MAX_RELOADED_STORIES = 300
 const AGENT_ENV_BUDGET_MS = 1_500
@@ -95,6 +94,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   let cached: ClientEntry | null = null
   let currentBranch: string | null = null
   let currentDisplayName: string | null = null
+  let currentWorkspaceId: string | null = null
   let statusShown = false
   const starting = new Set<number>()
 
@@ -184,6 +184,34 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { storyId: fromBranch, source: 'branch' }
   }
 
+  type ListedWorkspace = HostResult<'workspace.list'>['workspaces'][number]
+
+  function hostOf(hostId: string | null | undefined): string {
+    return hostId ?? 'local'
+  }
+
+  function findListed(rows: ListedWorkspace[], id: string): ListedWorkspace | null {
+    const byId = rows.find((w) => w.id === id)
+    if (byId) return byId
+    const at = id.indexOf('::')
+    const path = at >= 0 ? id.slice(at + 2) : null
+    return (path && rows.find((w) => w.path === path)) || null
+  }
+
+  const workspaceRows = ttlCache(LISTED_CACHE_MS, async () => (await orca.host.call('workspace.list', {})).workspaces)
+
+  function listWorkspaces(params: HostParams<'workspace.list'> = {}): Promise<HostResult<'workspace.list'>> {
+    return orca.host.call('workspace.list', params)
+  }
+
+  async function findWorkspace(id: string): Promise<ListedWorkspace | null> {
+    return findListed(await workspaceRows.get(), id) ?? findListed(await workspaceRows.get(0), id)
+  }
+
+  function focusedIn(rows: ListedWorkspace[], branch: string, displayName: string | null): ListedWorkspace | null {
+    return currentWorkspaceId && branch === currentBranch && displayName === currentDisplayName ? findListed(rows, currentWorkspaceId) : null
+  }
+
   const worktrees = ttlCache(WORKTREE_CACHE_MS, () => listWorktreePullRequests(orcaRun))
   const stories = ttlMap(STORY_CACHE_MS, async (id: number) => (await client()).getStory(id))
 
@@ -201,7 +229,9 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  function findWorktree(worktrees: WorktreePullRequests[], branch: string, displayName: string | null): WorktreePullRequests | null {
+  function findWorktree(worktrees: WorktreePullRequests[], branch: string, displayName: string | null, path: string | null): WorktreePullRequests | null {
+    const byPath = path ? worktrees.find((w) => w.path === path) : undefined
+    if (byPath) return byPath
     const sameBranch = worktrees.filter((w) => w.branch === branch)
     if (sameBranch.length <= 1) return sameBranch[0] ?? null
     const named = sameBranch.filter((w) => w.displayName === displayName)
@@ -217,8 +247,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     const rawBranchId = storyIdFromBranch(key)
     const branchId = rawBranchId !== null && !isIgnored(ignored, key, rawBranchId) ? rawBranchId : null
     const branchCheck = branchId !== null ? storyStatus(branchId) : Promise.resolve('missing' as const)
-    const pr = await worktrees.get().then(
-      (all) => findWorktree(all, key, displayName)?.currentPullRequest ?? null,
+    const focusedPath = workspaceRows.get().then(
+      (rows) => focusedIn(rows, key, displayName)?.path ?? null,
+      () => null
+    )
+    const pr = await Promise.all([worktrees.get(), focusedPath]).then(
+      ([all, path]) => findWorktree(all, key, displayName, path)?.currentPullRequest ?? null,
       (error): WorktreePullRequest | null => {
         logUnlessUnsupported('workspace story', error)
         return null
@@ -322,7 +356,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   function replaceStory(story: StoryDetail): void {
     stories.set(story.id, story)
-    orca.panels.post('shortcut.storyChanged', { id: story.id })
+    orca.panels.post('shortcut.storyChanged', { id: story.id, cached: true })
     if (statusStoryIds.includes(story.id)) void updateStatusBar()
   }
 
@@ -364,9 +398,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.events.on('workspace.changed', ({ context }) => {
     const next = context ? shortBranch(context.branch) : null
     const nextName = context?.displayName ?? null
-    if (next === currentBranch && nextName === currentDisplayName && statusShown) return
+    const nextId = context?.workspaceId ?? null
+    if (next === currentBranch && nextName === currentDisplayName && nextId === currentWorkspaceId && statusShown) return
     currentBranch = next
     currentDisplayName = nextName
+    currentWorkspaceId = nextId
     statusShown = true
     return updateStatusBar()
   })
@@ -511,8 +547,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('shortcut.setTask', ({ id, taskId, complete }) => written(id, (c) => c.setTaskComplete(id, taskId, complete)))
 
   async function storyForWorkspace(workspaceId: string): Promise<{ id: number; url: string | null } | null> {
-    const { workspaces } = await orca.host.call('workspace.list', {})
-    const id = await localStoryId(workspaces.find((w) => w.id === workspaceId)?.branch ?? null)
+    const id = await localStoryId((await findWorkspace(workspaceId))?.branch ?? null)
     if (id === null) return null
     return { id, url: stories.peek(id)?.url ?? (await client()).storyUrl(id) }
   }
@@ -642,17 +677,33 @@ export default function activate(orca: OrcaWorkerApi): void {
     return byPath
   }
 
+  function agentState(ws: ListedWorkspace): LinkedWorkspace['agent'] | null {
+    const state = ws.status?.state
+    return state === 'working' || state === 'permission' || state === 'done' ? state : null
+  }
+
+  handle('shortcut.agentStatus', async ({ ids }) => {
+    const listed = await listWorkspaces({ includeStatus: true })
+    const agents: Record<string, LinkedWorkspace['agent'] | null> = {}
+    for (const id of ids) {
+      const row = listed.workspaces.find((w) => w.id === id)
+      if (row?.status) agents[id] = agentState(row)
+      else if (row ? !listed.statusTruncated : !listed.truncated) agents[id] = null
+    }
+    return { agents }
+  })
+
   handle('shortcut.storyWorkspaces', async ({ storyId, code }) => {
     const matching = codeMatches(storyId, code)
-    let listed: { workspaces: { id: string; name: string; path: string; branch: string | null }[] }
+    let listed: HostResult<'workspace.list'>
     let all: Links
     let ignored: Ignored
     try {
-      ;[listed, all, ignored] = await Promise.all([orca.host.call('workspace.list', {}), links(), ignoredMatches()])
+      ;[listed, all, ignored] = await Promise.all([listWorkspaces(), links(), ignoredMatches()])
     } catch (error) {
       return { workspaces: [], ...errorParts(error) }
     }
-    if ((listed as { truncated?: boolean }).truncated) orca.log('storyWorkspaces: Orca returned a truncated workspace list')
+    if (listed.truncated) orca.log('storyWorkspaces: Orca returned a truncated workspace list')
     const byCode = await matching
     const workspaces: LinkedWorkspace[] = []
     for (const ws of listed.workspaces) {
@@ -685,21 +736,37 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true as const }
   })
 
-  const projectList = ttlCache(PROJECT_CACHE_MS, () => listProjects(orcaRun))
+  type ProjectChoice = OrcaProject & { projectId: string; hostId: string | null }
 
-  async function projectOfBranch(branch: string): Promise<string | null> {
+  const projectList = ttlCache(PROJECT_CACHE_MS, async (): Promise<ProjectChoice[]> => {
+    const git = (await orca.host.call('project.list', {})).projects.filter((p) => p.kind === 'git' && !p.hidden)
+    const hosts = (id: string) => new Set(git.filter((p) => p.id === id).map((p) => p.hostId)).size
+    return git
+      .map((p) => {
+        const shared = hosts(p.id) > 1
+        const host = hostOf(p.hostId)
+        return { id: shared ? `${p.id}@${host}` : p.id, name: shared ? `${p.name} (${host})` : p.name, projectId: p.id, hostId: p.hostId }
+      })
+      .sort((a, b) => byName(a.name, b.name))
+  })
+
+  async function projectOfBranch(branch: string, displayName: string | null, projects: ProjectChoice[]): Promise<string | null> {
     const wanted = shortBranch(branch)
     if (!wanted) return null
-    const matches = (await worktrees.get()).filter((w) => w.branch === wanted && w.projectId)
-    return matches.length === 1 ? matches[0].projectId : null
+    const rows = await workspaceRows.get()
+    const focused = focusedIn(rows, wanted, displayName)
+    const candidates = focused ? [focused] : rows.filter((w) => shortBranch(w.branch) === wanted && w.projectId)
+    if (candidates.length !== 1 || !candidates[0].projectId) return null
+    const row = candidates[0]
+    const same = projects.filter((p) => p.projectId === row.projectId)
+    const onHost = same.length > 1 ? same.filter((p) => hostOf(p.hostId) === hostOf(row.hostId)) : same
+    return onHost.length === 1 ? onHost[0].id : null
   }
 
-  handle('shortcut.orcaProjects', async ({ branch }) => {
-    const [projects, currentProjectId] = await Promise.all([
-      projectList.get(),
-      branch ? projectOfBranch(branch).catch(() => null) : Promise.resolve(null)
-    ])
-    return { projects, currentProjectId }
+  handle('shortcut.orcaProjects', async ({ branch, displayName }) => {
+    const projects = await projectList.get()
+    const currentProjectId = branch ? await projectOfBranch(branch, displayName ?? null, projects).catch(() => null) : null
+    return { projects: projects.map(({ id, name }) => ({ id, name })), currentProjectId }
   })
 
   async function moveToStarted(storyId: number): Promise<string | null> {
@@ -712,40 +779,63 @@ export default function activate(orca: OrcaWorkerApi): void {
     return target.name
   }
 
-  async function runStart(story: StoryDetail, name: string, options: Omit<CreateWorktreeOptions, 'name' | 'prompt' | 'comment'>) {
+  type StartOptions = { project: ProjectChoice; agent: string | null; activate: boolean }
+
+  async function createWorkspace(story: StoryDetail, name: string, { project, agent, activate }: StartOptions): Promise<{ workspaceId: string; warning: string | null }> {
+    const prompt = agent ? buildLaunchPrompt(story, await stringSetting(orca, 'launchInstructions')) : null
     try {
-      const created = await createWorktree(orcaRun, {
-        ...options,
+      const { workspaceId } = await orca.host.call('workspace.create', {
+        projectId: project.projectId,
+        ...(project.id !== project.projectId && project.hostId ? { hostId: project.hostId } : {}),
         name,
-        prompt: buildLaunchPrompt(story, await stringSetting(orca, 'launchInstructions')),
-        comment: `Shortcut sc-${story.id}: ${story.url}`
+        ...(agent && prompt ? { agent, prompt } : {}),
+        open: activate
       })
+      return { workspaceId, warning: null }
+    } catch (error) {
+      const detail = errorParts(error).errorDetail
+      const created = /; the workspace was created: (\S+)$/.exec(detail)
+      if (!created) throw error
+      return { workspaceId: created[1], warning: `The workspace was created, but its agent did not start: ${detail.slice(0, created.index)}` }
+    }
+  }
+
+  async function runStart(story: StoryDetail, name: string, options: StartOptions) {
+    try {
+      const created = await createWorkspace(story, name, options)
+      const moving = (async () => ((await orca.settings.get('moveOnStart')) !== false ? moveToStarted(story.id) : null))().then(
+        (movedTo) => ({ movedTo, failed: null }),
+        (error: unknown) => {
+          logError(`move sc-${story.id} to started`, error)
+          return { movedTo: null, failed: `The workspace was created, but moving sc-${story.id} failed: ${errorParts(error).errorDetail}` }
+        }
+      )
+      const row = await findWorkspace(created.workspaceId).catch(
+        (error) => {
+          logError(`find the new workspace of sc-${story.id}`, error)
+          return null
+        }
+      )
+      const branch = row?.branch ? shortBranch(row.branch) : null
       let warning = created.warning
-      if (created.branch && storyIdFromBranch(created.branch) !== story.id) {
-        const branch = created.branch
+      if (!row) warning = [warning, `Orca didn't list the new workspace, so it may not be linked to sc-${story.id}; link it from the story if it doesn't show there.`].filter(Boolean).join(' ')
+      if (branch && storyIdFromBranch(branch) !== story.id) {
         try {
           await mutateLinks((current) => ({ ...current, [branch]: { storyId: story.id } }))
-          linksChanged(branch)
+          void updateStatusBar()
         } catch (error) {
           logError(`link ${branch} to sc-${story.id}`, error)
           warning = [warning, `The workspace was created, but linking it to sc-${story.id} failed; link it from the story.`].filter(Boolean).join(' ')
         }
       }
-      let movedTo: string | null = null
-      if ((await orca.settings.get('moveOnStart')) !== false) {
-        try {
-          movedTo = await moveToStarted(story.id)
-        } catch (error) {
-          logError(`move sc-${story.id} to started`, error)
-          warning = [warning, `The workspace was created, but moving sc-${story.id} failed: ${errorParts(error).errorDetail}`].filter(Boolean).join(' ')
-        }
-      }
-      orca.log(`startWorkspace sc-${story.id} -> ${created.branch ?? '?'}`)
+      const { movedTo, failed } = await moving
+      warning = [warning, failed].filter(Boolean).join(' ') || null
+      orca.log(`startWorkspace sc-${story.id} -> ${branch ?? created.workspaceId}`)
       orca.panels.post('shortcut.workspaceStarted', {
         storyId: story.id,
         name,
-        displayName: created.displayName,
-        branch: created.branch,
+        displayName: row?.name ?? null,
+        branch,
         warning,
         movedTo
       })
@@ -762,14 +852,16 @@ export default function activate(orca: OrcaWorkerApi): void {
     if (starting.has(storyId)) throw new ShortcutError('start_in_progress', `sc-${storyId} is already being started`)
     starting.add(storyId)
     let story: StoryDetail
+    let project: ProjectChoice | undefined
     try {
-      story = await stories.get(storyId)
+      ;[story, project] = await Promise.all([stories.get(storyId), projectList.get().then((all) => all.find((p) => p.id === orcaProjectId))])
+      if (!project) throw new ShortcutError('unknown_project', `Orca has no Git project ${orcaProjectId}; pick another.`)
     } catch (error) {
       starting.delete(storyId)
       throw error
     }
     const name = workspaceNameFor(story)
-    void runStart(story, name, { projectId: orcaProjectId, agent, activate })
+    void runStart(story, name, { project, agent, activate })
     return { accepted: true as const, name }
   })
 

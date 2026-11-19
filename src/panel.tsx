@@ -44,7 +44,6 @@ import {
 } from 'orca'
 import { byName } from './cache'
 import { shortBranch, storyRefs, workspaceNameFor } from './context'
-import { CREATE_TIMEOUT_MS } from './limits'
 import {
   defaultViews,
   fillMentionName,
@@ -78,8 +77,6 @@ const ERROR_TEXT: Record<string, string> = {
   unauthorized: 'Shortcut rejected the API token. Check it in Shortcut → Settings → API Tokens.',
   forbidden: "Your Shortcut role doesn't allow this action.",
   start_in_progress: 'This story is already being started.',
-  unsupported_platform: 'Starting workspaces from Shortcut is not supported on Windows.',
-  launch_unknown: "Orca couldn't confirm whether the workspace and agent started. Check Orca's workspace list before trying again.",
   orca_cli_missing: 'The orca command was not found. Set ORCA_CLI to its path, then restart Orca.',
   not_found: 'Shortcut could not find that story.',
   rate_limited: 'Shortcut rate limit reached. Try again in a minute.',
@@ -317,10 +314,10 @@ function showStory(story: StoryDetail): void {
   if (read(commentDeleting) !== null && !story.comments.some((c) => c.id === read(commentDeleting))) set(commentDeleting, null)
 }
 
-function reloadStory(id: number): Promise<StoryDetail | null> {
+function reloadStory(id: number, fresh = true): Promise<StoryDetail | null> {
   if (read(detail)?.id !== id) return Promise.resolve(null)
   const current = reloadCalls.take()
-  return request('shortcut.story', { id, fresh: true }).then((story) => {
+  return request('shortcut.story', { id, fresh }).then((story) => {
     if (!current()) return null
     showStory(story)
     return story
@@ -574,8 +571,8 @@ let projectPicked = false
 async function loadProjects(followWorkspace = false): Promise<void> {
   const latestCall = projectCalls.take()
   try {
-    const branch = read(workspace)?.branch
-    const answer = await request('shortcut.orcaProjects', branch ? { branch } : {})
+    const ws = read(workspace)
+    const answer = await request('shortcut.orcaProjects', ws?.branch ? { branch: ws.branch, displayName: ws.displayName } : {})
     if (!latestCall()) return
     set(projects, answer.projects)
     set(projectsError, null)
@@ -767,6 +764,33 @@ function reloadOpenWorkspaces(): Promise<void> {
 }
 
 const workspacesCalls = latest()
+const AGENT_REFRESH_MS = 1_000
+let agentRefresh: ReturnType<typeof setTimeout> | undefined
+
+const agentCalls = latest()
+
+async function refreshAgentStatus(): Promise<void> {
+  const shown = read(storyWorkspaces)
+  if (!shown || shown.workspaces.length === 0) return
+  const current = agentCalls.take()
+  let agents: Record<string, LinkedWorkspace['agent'] | null>
+  try {
+    ;({ agents } = await request('shortcut.agentStatus', { ids: shown.workspaces.map((w) => w.id) }))
+  } catch {
+    return
+  }
+  const now = read(storyWorkspaces)
+  if (!current() || now?.storyId !== shown.storyId) return
+  set(storyWorkspaces, {
+    ...now,
+    workspaces: now.workspaces.map((w) => {
+      if (!Object.hasOwn(agents, w.id)) return w
+      const { agent: _previous, ...rest } = w
+      const agent = agents[w.id]
+      return agent ? { ...rest, agent } : rest
+    })
+  })
+}
 let linksVersion = 0
 let workspacesLoad: { storyId: number; linksVersion: number; done: Promise<void> } | null = null
 
@@ -800,7 +824,16 @@ async function fetchStoryWorkspaces(story: StoryDetail): Promise<void> {
   } catch (e) {
     found = { storyId, workspaces: [], error: errorText(e) }
   }
-  if (current() && read(detail)?.id === storyId) set(storyWorkspaces, found)
+  const shown = read(storyWorkspaces)?.storyId === storyId ? read(storyWorkspaces)!.workspaces : []
+  if (found.error && found.workspaces.length === 0 && shown.length > 0) {
+    found = { ...found, workspaces: shown }
+  } else {
+    const badges = new Map(shown.map((w) => [w.id, w.agent]))
+    found = { ...found, workspaces: found.workspaces.map((w) => (badges.get(w.id) ? { ...w, agent: badges.get(w.id) } : w)) }
+  }
+  if (!current() || read(detail)?.id !== storyId) return
+  set(storyWorkspaces, found)
+  void refreshAgentStatus()
 }
 
 function openWorkspace(target: LinkedWorkspace): Promise<void> {
@@ -1073,6 +1106,11 @@ function changeLink(name: 'shortcut.link' | 'shortcut.unlink' | 'shortcut.ignore
   return run(async () => {
     const answer = (await request(name as never, input as never)) as { story: WorkspaceStory | null }
     if (currentBranch() === shortBranch(input.branch)) setWorkspaceStory(answer.story)
+    const shown = read(storyWorkspaces)
+    if (name !== 'shortcut.link' && shown) {
+      const gone = (w: LinkedWorkspace) => w.branch === shortBranch(input.branch) && (name === 'shortcut.ignoreMatch' ? w.source !== 'link' : w.source === 'link')
+      set(storyWorkspaces, { ...shown, workspaces: shown.workspaces.filter((w) => !gone(w)) })
+    }
     say(done)
     await reloadOpenWorkspaces()
   })
@@ -1135,7 +1173,7 @@ function startOwner(storyId: number): number | null {
   return read(detail)?.id === storyId ? storyId : null
 }
 
-const START_REPORT_TIMEOUT_MS = 2 * CREATE_TIMEOUT_MS + 2 * 60_000
+const START_REPORT_TIMEOUT_MS = 22 * 60_000
 const startTimers = new Map<number, ReturnType<typeof setTimeout>>()
 
 function finishStart(storyId: number): void {
@@ -1148,6 +1186,7 @@ export function setup(ctx: PanelContext): void {
   viewSync = { writes: Promise.resolve(), pending: 0 }
   set(searchQuery, '')
   adoptViews(read(storedViews))
+  migrateMoveOnStart()
   set(searchDraft, activeView().query)
   set(searchQuery, activeView().query)
   workspaceSeen = false
@@ -1172,9 +1211,23 @@ export function setup(ctx: PanelContext): void {
       void (first ? loadWorkspaceStory() : followSwitch())
       if (read(connection)?.configured) void loadProjects(true)
     }),
-    plugin.on('shortcut.storyChanged', ({ id }) => {
+    on('workspace.removed', ({ workspaceListId }) => {
+      if (!workspaceListId || !read(storyWorkspaces)?.workspaces.some((w) => w.id === workspaceListId)) return
+      linksVersion += 1
+      void reloadOpenWorkspaces()
+    }),
+    on('agent.status.changed', ({ workspaceListId }) => {
+      const shown = read(storyWorkspaces)
+      if (!workspaceListId || !shown || shown.storyId !== read(detail)?.id) return
+      if (!shown.workspaces.some((w) => w.id === workspaceListId) || agentRefresh) return
+      agentRefresh = setTimeout(() => {
+        agentRefresh = undefined
+        void refreshAgentStatus()
+      }, AGENT_REFRESH_MS)
+    }),
+    plugin.on('shortcut.storyChanged', ({ id, cached }) => {
       if (read(busy) || read(detail)?.id !== id) return
-      void reloadStory(id).catch(() => undefined)
+      void reloadStory(id, !cached).catch(() => undefined)
     }),
     plugin.on('shortcut.linksChanged', ({ branch }) => {
       linksVersion += 1
@@ -1185,6 +1238,7 @@ export function setup(ctx: PanelContext): void {
       finishStart(started.storyId)
       linksVersion += 1
       void loadStoryWorkspaces(started.storyId)
+      if (started.branch && currentBranch() === shortBranch(started.branch)) void loadWorkspaceStory()
       const label = started.displayName ?? started.name
       at('workspace', startOwner(started.storyId))
       if (started.warning) set(error, started.warning)
@@ -1204,6 +1258,8 @@ export function setup(ctx: PanelContext): void {
         startTimers.clear()
         if (noticeTimer) clearTimeout(noticeTimer)
         noticeTimer = null
+        clearTimeout(agentRefresh)
+        agentRefresh = undefined
         stopStatusRetry()
       }
     },
@@ -1713,7 +1769,14 @@ function workspaceSourceText(item: LinkedWorkspace): string {
   return item.pullRequest ? `Linked by PR #${item.pullRequest}` : 'Linked by its branch in Shortcut'
 }
 
+const AGENT_BADGE: Record<NonNullable<LinkedWorkspace['agent']>, { text: string; tone: 'accent' | 'warning' | 'success' }> = {
+  working: { text: 'Agent working', tone: 'accent' },
+  permission: { text: 'Needs permission', tone: 'warning' },
+  done: { text: 'Agent done', tone: 'success' }
+}
+
 function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
+  const agent = item.agent ? AGENT_BADGE[item.agent] : null
   const isCurrent = item.branch === currentBranch()
   return (
     <Row justify="between" align="center" gap="sm">
@@ -1730,6 +1793,7 @@ function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
               <Text muted size="xs">
                 {workspaceSourceText(item)}
               </Text>
+              {agent ? <Badge tone={agent.tone}>{agent.text}</Badge> : null}
             </Stack>
           </ListItem>
         </List>
@@ -1763,6 +1827,16 @@ function canLinkCurrent(linked: LinkedWorkspace[]): boolean {
 }
 
 const startAnother = atom(false)
+const legacyMoveOnStart = atom<boolean | null>('shortcut.moveOnStart', null, { persist: 'plugin' })
+
+function migrateMoveOnStart(): void {
+  if (read(legacyMoveOnStart) === null) return
+  const wasOff = read(legacyMoveOnStart) === false
+  void (wasOff ? settings.set('moveOnStart', false) : Promise.resolve()).then(
+    () => set(legacyMoveOnStart, null),
+    () => undefined
+  )
+}
 
 function StartWorkspaceForm() {
   return (

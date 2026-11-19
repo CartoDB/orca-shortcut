@@ -86,7 +86,6 @@ export class ShortcutError extends Error {
   constructor(
     readonly code: string,
     message: string,
-    readonly cli?: { code?: string; data?: Record<string, unknown> },
     readonly status?: number,
     readonly body?: string
   ) {
@@ -230,7 +229,7 @@ export class ShortcutClient {
     if (!response.ok) {
       const body = (await response.text().catch(() => '')).slice(0, 4000)
       const detail = `${method} ${path}: HTTP ${response.status} ${body.slice(0, 300)}`
-      throw new ShortcutError(HTTP_ERROR_CODES[response.status] ?? 'http_error', detail, undefined, response.status, body)
+      throw new ShortcutError(HTTP_ERROR_CODES[response.status] ?? 'http_error', detail, response.status, body)
     }
     if (response.status === 204) return undefined as T
     try {

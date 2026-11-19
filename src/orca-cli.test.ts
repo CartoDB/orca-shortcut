@@ -1,6 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { createWorktree, createWorktreeArgs, listWorktreePullRequests, orcaRunner } from './orca-cli'
-import { ShortcutError } from './shortcut'
+import { listWorktreePullRequests, orcaRunner } from './orca-cli'
 
 async function script(body: string): Promise<string> {
   const { mkdtemp, writeFile, chmod } = await import('node:fs/promises')
@@ -46,44 +45,6 @@ test('a failed run reports stderr, never the prompt argument', async () => {
   await assert.rejects(orcaRunner([cli])(['worktree', 'create', '--prompt', 'SECRET STORY TEXT']), (e: { code?: string; message?: string }) => {
     return e.code === 'orca_cli' && !e.message!.includes('SECRET') && e.message!.includes('boom on stderr') && e.message!.includes('code 3')
   })
-})
-
-const BASE = { projectId: 'p', name: 'sc-1-x', agent: 'claude', prompt: 'P', comment: 'C', activate: false }
-const lost = (data: Record<string, unknown>) =>
-  new ShortcutError('orca_cli', 'lost', { code: 'agent_session_operation_unknown', data })
-
-test('a lost launch reply is retried once with --retry-launch', async () => {
-  const calls: string[][] = []
-  const created = await createWorktree(async (args) => {
-    calls.push(args)
-    if (calls.length === 1) throw lost({ operationId: 'op-1', retrySafe: true })
-    return { worktree: { identity: { key: 'k' }, displayName: 'sc-1-x', branch: 'refs/heads/sc-1-x', path: '/w' }, warning: 'setup hook skipped' }
-  }, BASE)
-  assert.equal(calls.length, 2)
-  assert.deepEqual(calls[1].slice(-2), ['--retry-launch', 'op-1'])
-  assert.equal(created.warning, 'setup hook skipped')
-  assert.equal(created.branch, 'sc-1-x')
-})
-
-test('an unsafe or repeated lost reply is never relaunched', async () => {
-  let count = 0
-  await assert.rejects(
-    createWorktree(async () => {
-      count += 1
-      throw lost({ retrySafe: false })
-    }, BASE),
-    (e: { code?: string }) => e.code === 'launch_unknown'
-  )
-  assert.equal(count, 1)
-  count = 0
-  await assert.rejects(
-    createWorktree(async () => {
-      count += 1
-      throw lost({ operationId: 'op-1', retrySafe: true })
-    }, BASE),
-    (e: { code?: string }) => e.code === 'launch_unknown'
-  )
-  assert.equal(count, 2)
 })
 
 test('identifies the Orca command once with a read-only probe', async () => {
@@ -150,9 +111,4 @@ test("a linked pull request number from another repository is not the workspace'
     ]
   }))
   assert.deepEqual(rows[0].currentPullRequest, { url: 'https://github.com/acme/api/pull/7', number: 7, title: '' })
-})
-
-test('instructions that start with dashes stay the prompt value', () => {
-  const args = createWorktreeArgs({ ...BASE, prompt: '--- notes\nWork on it' })
-  assert.ok(args.includes('--prompt=--- notes\nWork on it'))
 })
