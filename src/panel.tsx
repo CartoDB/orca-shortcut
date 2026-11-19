@@ -1764,36 +1764,27 @@ function ViewForm(props: {
 }
 
 function workspaceSourceText(item: LinkedWorkspace): string {
-  if (item.source === 'branch') return 'Linked by branch name'
-  if (item.source === 'link') return 'Linked manually'
-  return item.pullRequest ? `Linked by PR #${item.pullRequest}` : 'Linked by its branch in Shortcut'
-}
-
-const AGENT_BADGE: Record<NonNullable<LinkedWorkspace['agent']>, { text: string; tone: 'accent' | 'warning' | 'success' }> = {
-  working: { text: 'Agent working', tone: 'accent' },
-  permission: { text: 'Needs permission', tone: 'warning' },
-  done: { text: 'Agent done', tone: 'success' }
+  if (item.source === 'branch') return 'linked by branch name'
+  if (item.source === 'link') return 'linked manually'
+  return item.pullRequest ? `linked by PR #${item.pullRequest}` : 'linked by its branch in Shortcut'
 }
 
 function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
-  const agent = item.agent ? AGENT_BADGE[item.agent] : null
+  const waiting = item.agent === 'permission'
   const isCurrent = item.branch === currentBranch()
+  const details = [item.branch, workspaceSourceText(item), waiting ? 'waiting for your permission' : null].filter(Boolean).join(' · ')
   return (
     <Row justify="between" align="center" gap="sm">
       <Box grow minWidth={0}>
         <List label={item.displayName}>
-          <ListItem icon="folder">
+          <ListItem icon={waiting ? 'warning' : item.agent === 'working' ? 'bot' : 'folder'}>
             <Stack gap="none">
               <Text size="sm" weight="medium" truncate>
                 {item.displayName}
               </Text>
               <Text muted size="xs" truncate>
-                {item.branch}
+                {details}
               </Text>
-              <Text muted size="xs">
-                {workspaceSourceText(item)}
-              </Text>
-              {agent ? <Badge tone={agent.tone}>{agent.text}</Badge> : null}
             </Stack>
           </ListItem>
         </List>
@@ -1803,7 +1794,7 @@ function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
           <Badge tone="success">Current</Badge>
         ) : (
           <Button size="xs" variant="outline" icon="next" disabled={read(busy)} onPress={() => openWorkspace(item)}>
-            Switch to it
+            {waiting ? 'Review it' : 'Switch to it'}
           </Button>
         )}
         {item.source === 'link' || item.branch ? (
@@ -2022,9 +2013,6 @@ function StoryHeader({ story }: { story: StoryDetail }) {
         </Button>
         {story.blocked && !blockedByName ? <Badge tone="danger">Blocked</Badge> : null}
         {due ? <Badge tone={due.tone}>{due.text}</Badge> : null}
-        {story.labels.map((l) => (
-          <Badge>{l}</Badge>
-        ))}
         {user && read(previewing) !== story.id && !story.ownerIds.includes(user.id) ? (
           <Button size="xs" variant="outline" icon="agent" disabled={read(busy)} onPress={assignToMe}>
             Assign to me
@@ -2549,6 +2537,15 @@ function StoryMeta({ story }: { story: StoryDetail }) {
       <MetaRow label="Epic" fill>
         <EpicField story={story} />
       </MetaRow>
+      {story.labels.length > 0 ? (
+        <MetaRow label="Labels">
+          <Row gap="xs" wrap>
+            {story.labels.map((l) => (
+              <Badge>{l}</Badge>
+            ))}
+          </Row>
+        </MetaRow>
+      ) : null}
     </Stack>
   )
 }

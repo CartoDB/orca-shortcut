@@ -252,7 +252,9 @@ test('edits the description, owners and requester in place', async () => {
   assert.equal(view.find({ type: 'Textarea', label: 'Description' }), null)
   assert.ok(view.find({ text: 'Description saved.' }))
 
+  assert.equal(view.find({ type: 'Badge', text: 'auth' }), null)
   await view.toggle({ type: 'Collapsible', label: 'Details' })
+  assert.ok(view.find({ type: 'Badge', text: 'auth' }))
   await view.select({ label: 'Owners' }, 'u-me')
   assert.deepEqual(asked.filter((a) => a.name === 'edit').at(-1)?.input, { id: 123, addOwner: 'u-me' })
   await view.select({ label: 'Owners' }, 'u-2')
@@ -1233,8 +1235,7 @@ test('a branch-name link is explained and can be unlinked', async () => {
   const view = await mount(panel, { host })
   await view.emit('workspace.changed', { context: { branch: 'ada/sc-123-fix', displayName: 'sc-123-fix', terminals: [] } })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ text: 'ada/sc-123-fix' }))
-  assert.ok(view.find({ text: 'Linked by branch name' }))
+  assert.ok(view.find({ text: 'ada/sc-123-fix · linked by branch name' }))
   assert.ok(view.find({ text: 'Current' }))
   assert.ok(view.find({ label: 'Unlink sc-123-fix' }))
   assert.equal(view.find({ text: 'Link this workspace' }), null)
@@ -1439,7 +1440,7 @@ test('a workspace found through a pull request says so and can be unlinked', asy
     host: connectedHost(asked, { workspaces: [{ id: 'w1', displayName: 'app studio b2', branch: 'feature/app-studio-b2', source: 'pr', pullRequest: 28680 } as never] })
   })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ text: 'Linked by PR #28680' }))
+  assert.ok(view.find({ text: 'feature/app-studio-b2 · linked by PR #28680' }))
   assert.ok(view.find({ text: 'Switch to it' }))
   await view.press({ label: 'Unlink app studio b2' })
   assert.deepEqual(asked.find((a) => a.name === 'ignore')?.input, { branch: 'feature/app-studio-b2', displayName: 'app studio b2', storyId: 123 })
@@ -1553,12 +1554,16 @@ test('collapses and expands all epic sections from the list heading', async () =
   await view.unmount()
 })
 
+const rowIcon = (view: { find: (q: never) => unknown }, name: string) =>
+  (view.find({ type: 'ListItem', text: new RegExp(`^${name}`) } as never) as { props: { icon?: string } } | null)?.props.icon
+
 test("a linked workspace shows its agent's status and reloads once for a burst of its own agent's changes", async () => {
   const asked: { name: string; input: unknown }[] = []
   const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
   const view = await mount(panel, { host: connectedHost(asked, options) })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ type: 'Badge', text: 'Agent working' }))
+  assert.equal(rowIcon(view, 'sc-123-a'), 'bot')
+  assert.ok(view.find({ text: 'Switch to it' }))
   const loads = () => asked.filter((a) => a.name === 'agentStatus').length
   const fullLoads = asked.filter((a) => a.name === 'storyWorkspaces').length
   const before = loads()
@@ -1576,13 +1581,15 @@ test("a linked workspace shows its agent's status and reloads once for a burst o
   assert.equal(loads(), before + 1)
   assert.equal(asked.filter((a) => a.name === 'storyWorkspaces').length, fullLoads)
   assert.deepEqual(asked.filter((a) => a.name === 'agentStatus').at(-1)?.input, { ids: ['w-a'] })
-  assert.ok(view.find({ type: 'Badge', text: 'Needs permission' }))
+  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
+  assert.ok(view.find({ text: 'ada/sc-123-a · linked by branch name · waiting for your permission' }))
+  assert.ok(view.find({ text: 'Review it' }))
   await view.unmount()
 })
 
 test("a failed workspace refresh keeps the story's workspaces instead of offering to start another", async () => {
   const asked: { name: string; input: unknown }[] = []
-  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'done' }] }
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'permission' }] }
   const view = await mount(panel, { host: connectedHost(asked, options) })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   options.failWorkspaces = true
@@ -1590,7 +1597,7 @@ test("a failed workspace refresh keeps the story's workspaces instead of offerin
   await view.emit('agent.status.changed', { workspaceId: null, workspaceListId: 'w-a', paneKey: 'p', state: 'working', receivedAt: 1 })
   await new Promise((resolve) => setTimeout(resolve, 1_100))
   await view.settled()
-  assert.ok(view.find({ type: 'Badge', text: 'Agent done' }))
+  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
   assert.ok(view.find({ text: 'sc-123-a' }))
   assert.equal(view.find({ text: 'Start workspace' }), null)
   assert.ok(view.find({ text: /Couldn't check which workspaces/ }))
@@ -1640,11 +1647,15 @@ test('every workspace load reads agent status after the list, so a change during
   const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
   const view = await mount(panel, { host: connectedHost([], options) })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ type: 'Badge', text: 'Agent working' }))
+  assert.equal(rowIcon(view, 'sc-123-a'), 'bot')
   options.workspaces = [{ ...options.workspaces![0], agent: 'permission' }]
   await view.post('shortcut.linksChanged', { branch: 'ada/other' })
-  assert.ok(view.find({ type: 'Badge', text: 'Needs permission' }))
-  assert.equal(view.find({ type: 'Badge', text: 'Agent working' }), null)
+  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
+  options.workspaces = [{ ...options.workspaces![0], agent: 'done' }]
+  await view.post('shortcut.linksChanged', { branch: 'ada/other' })
+  assert.equal(rowIcon(view, 'sc-123-a'), 'folder')
+  assert.ok(view.find({ text: 'ada/sc-123-a · linked by branch name' }))
+  assert.ok(view.find({ text: 'Switch to it' }))
   await view.unmount()
 })
 
