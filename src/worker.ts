@@ -1,5 +1,5 @@
 import { byName, ttlCache, ttlMap } from './cache'
-import type { HostParams, HostResult } from 'orca/host'
+import type { HostResult } from 'orca/host'
 import type { OrcaWorkerApi, PanelRequestContext } from 'orca/worker'
 import { buildLaunchPrompt, shortBranch, storyIdFromBranch, storyIdsFromText, storyRefs, workspaceNameFor } from './context'
 import {
@@ -197,11 +197,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     return (path && rows.find((w) => w.path === path)) || null
   }
 
-  const workspaceRows = ttlCache(LISTED_CACHE_MS, async () => (await orca.host.call('workspace.list', {})).workspaces)
-
-  function listWorkspaces(params: HostParams<'workspace.list'> = {}): Promise<HostResult<'workspace.list'>> {
-    return orca.host.call('workspace.list', params)
+  function listWorkspaces(): Promise<HostResult<'workspace.list'>> {
+    return orca.host.call('workspace.list', {})
   }
+
+  const workspaceRows = ttlCache(LISTED_CACHE_MS, async () => (await listWorkspaces()).workspaces)
 
   async function findWorkspace(id: string): Promise<ListedWorkspace | null> {
     return findListed(await workspaceRows.get(), id) ?? findListed(await workspaceRows.get(0), id)
@@ -650,22 +650,6 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
     return byPath
   }
-
-  function agentState(ws: ListedWorkspace): LinkedWorkspace['agent'] | null {
-    const state = ws.status?.state
-    return state === 'working' || state === 'permission' || state === 'done' ? state : null
-  }
-
-  handle('shortcut.agentStatus', async ({ ids }) => {
-    const listed = await listWorkspaces({ includeStatus: true })
-    const agents: Record<string, LinkedWorkspace['agent'] | null> = {}
-    for (const id of ids) {
-      const row = listed.workspaces.find((w) => w.id === id)
-      if (row?.status) agents[id] = agentState(row)
-      else if (row ? !listed.statusTruncated : !listed.truncated) agents[id] = null
-    }
-    return { agents }
-  })
 
   handle('shortcut.storyWorkspaces', async ({ storyId, code }) => {
     const matching = codeMatches(storyId, code)

@@ -75,7 +75,6 @@ export interface LinkedWorkspace {
   branch: string
   source: 'link' | 'branch' | 'pr'
   pullRequest?: number
-  agent?: 'working' | 'permission' | 'done'
 }
 
 export interface StoryCodeRefs {
@@ -132,10 +131,6 @@ declare module 'orca' {
     'shortcut.storyWorkspaces': {
       input: { storyId: number; code?: StoryCodeRefs }
       output: { workspaces: LinkedWorkspace[]; errorCode?: string; errorDetail?: string }
-    }
-    'shortcut.agentStatus': {
-      input: { ids: string[] }
-      output: { agents: Record<string, LinkedWorkspace['agent'] | null> }
     }
     'shortcut.openWorkspace': { input: { workspaceId: string }; output: { opened: true } }
     'shortcut.openInOrca': { input: { url: string }; output: { opened: true } }

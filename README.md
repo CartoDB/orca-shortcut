@@ -5,7 +5,7 @@
 
 <p align="center">Your <a href="https://shortcut.com">Shortcut</a> stories in <a href="https://www.onorca.dev">Orca</a>'s sidebar, tied to the workspaces and agents working on them.</p>
 
-![A story with two workspaces: one with its agent working, one waiting for permission](assets/screenshot-2.png)
+![A story with its workspaces, tasks, pull request and description](assets/screenshot-2.png)
 
 <table>
   <tr>
@@ -18,8 +18,7 @@
 
 - 🔎 **Browse:** your saved Shortcut searches, grouped by epic, with every story's state and type at a glance. Tweak a search in Shortcut's own syntax and keep it as a view.
 - 🚀 **Start work:** one story, one fresh `sc-<id>-<slug>` worktree, with an agent handed the story's URL. Unstarted stories move to started for you.
-- 🤖 **Follow agents:** see every workspace on a story, spot the agent that's working, and jump to the one waiting on you with **Review it**.
-- 📍 **Know your story:** the workspace you're in shows its story in the panel and status bar, matched by manual link, `sc-<id>` in the branch, or the PR title.
+- 📍 **Know your story:** the workspace you're in shows its story in the panel and status bar, matched by manual link, `sc-<id>` in the branch, or the PR title. Every workspace on a story is one click away.
 - ✏️ **Update in place:** state, owners, requester, epic, tasks, description and comments, without leaving Orca. Edits never clobber changes made in Shortcut.
 
 > [!NOTE]
@@ -56,7 +55,7 @@ Or install it from **Settings → Plugins → community marketplace**. Orca list
 <summary><b>Access</b></summary>
 
 - Orca shows "Full access" because the plugin runs a worker process, which is how it reaches Shortcut.
-- It asks for `secrets:own`, `settings:own`, `storage:own`, `workspace:read`, `workspace:write`, `workspace:create`, `agent:launch` and `agent:read`.
+- It asks for `secrets:own`, `settings:own`, `storage:own`, `workspace:read`, `workspace:write`, `workspace:create` and `agent:launch`.
 - The `orca` CLI matches workspaces through pull requests, opens links in Orca's browser and opens the panel from the status bar. Windows can't run it, so those three are unavailable there.
 - Manual links live in the plugin's storage, keyed by branch name.
 

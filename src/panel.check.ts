@@ -139,11 +139,10 @@ export default defineCheck({
       'shortcut.workspaceStory': () => ({ story: { storyId: 2048, source: 'branch' as const } }),
       'shortcut.storyWorkspaces': () => ({
         workspaces: [
-          { id: 'w1', displayName: 'sc-2048-refresh-tokens', branch: 'ada/sc-2048-refresh-tokens', source: 'branch' as const, agent: 'working' as const },
-          { id: 'w2', displayName: 'sc-2048-clock-skew-tests', branch: 'ada/sc-2048-clock-skew-tests', source: 'branch' as const, agent: 'permission' as const }
+          { id: 'w1', displayName: 'sc-2048-refresh-tokens', branch: 'ada/sc-2048-refresh-tokens', source: 'branch' as const },
+          { id: 'w2', displayName: 'sc-2048-clock-skew-tests', branch: 'ada/sc-2048-clock-skew-tests', source: 'branch' as const }
         ]
-      }),
-      'shortcut.agentStatus': () => ({ agents: { w1: 'working' as const, w2: 'permission' as const } })
+      })
     }
   },
   'shot-details': {

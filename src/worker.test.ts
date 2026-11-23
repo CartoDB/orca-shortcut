@@ -7,7 +7,7 @@ async function waitFor(check: () => boolean): Promise<void> {
   assert.ok(check(), 'condition never became true')
 }
 
-const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write', 'workspace:create', 'agent:launch', 'agent:read']
+const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write', 'workspace:create', 'agent:launch']
 
 const PROJECTS = {
   projects: [
@@ -1084,18 +1084,6 @@ test('the focused workspace id picks the project and pull request when two works
   await worker.deactivate()
 })
 
-test('agent status clears a workspace Orca no longer lists, and keeps one Orca did not report on', async () => {
-  const row = (id: string, state?: string) => ({ ...MAIN_WORK, id, path: `/w/${id}`, ...(state ? { status: { state, unread: false, terminalCount: 1, lastActivityAt: null } } : {}) })
-  let listing: Record<string, unknown> = { workspaces: [row('a', 'permission'), row('b')], truncated: false }
-  const { worker, host } = await setup({ results: { 'workspace.list': () => listing } })
-  assert.deepEqual(await worker.request('shortcut.agentStatus', { ids: ['a', 'b', 'gone'] }), { agents: { a: 'permission', b: null, gone: null } })
-  listing = { workspaces: [row('a', 'permission'), row('b')], truncated: true, statusTruncated: true }
-  assert.deepEqual(await worker.request('shortcut.agentStatus', { ids: ['a', 'b', 'gone'] }), { agents: { a: 'permission' } })
-  await worker.request('shortcut.storyWorkspaces', { storyId: 123 })
-  assert.deepEqual(host.callsOf('workspace.list').at(-1), {})
-  await worker.deactivate()
-})
-
 test('a quick switch between workspaces on one branch never uses the previous workspace', async () => {
   const twins = [
     { id: 'api-fix', kind: 'worktree', name: 'api', path: '/api/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/api', hostId: 'local' },
@@ -1114,38 +1102,12 @@ test('a quick switch between workspaces on one branch never uses the previous wo
   await worker.deactivate()
 })
 
-test("a failed agent status lookup still lists the story's workspaces", async () => {
-  const { worker } = await setup({
-    results: {
-      'workspace.list': (params: { includeStatus?: boolean } | undefined) => {
-        if (params?.includeStatus) throw hostError('unavailable', 'ssh host unreachable')
-        return { workspaces: [{ ...MAIN_WORK, id: 'w-a', branch: 'refs/heads/ada/sc-123-a' }], truncated: false }
-      }
-    }
-  })
-  const answer = await worker.request('shortcut.storyWorkspaces', { storyId: 123 })
-  assert.deepEqual(answer.workspaces.map((w) => w.id), ['w-a'])
-  assert.equal(answer.errorCode, undefined)
-  await worker.deactivate()
-})
-
 test('a failure reading the move setting after the workspace exists is a warning, not a failed start', async () => {
   const { worker } = await setup({ results: { 'settings.get': () => { throw hostError('unavailable', 'settings store busy') } } })
   await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false })
   await waitFor(() => worker.posts.some((p) => p.event.startsWith('shortcut.workspace')))
   const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { warning: string | null } | undefined
   assert.ok(started?.warning?.includes('moving sc-123 failed'))
-  await worker.deactivate()
-})
-
-test('agent status answers for the asked workspaces only, without the full matching', async () => {
-  const row = (id: string, state: string) => ({ ...MAIN_WORK, id, path: `/w/${id}`, status: { state, unread: false, terminalCount: 1, lastActivityAt: null } })
-  const { worker, orcaCalls, host } = await setup({
-    results: { 'workspace.list': { workspaces: [row('a', 'working'), row('b', 'inactive'), row('c', 'done')], truncated: false } }
-  })
-  assert.deepEqual(await worker.request('shortcut.agentStatus', { ids: ['a', 'b'] }), { agents: { a: 'working', b: null } })
-  assert.deepEqual(host.callsOf('workspace.list').at(-1), { includeStatus: true })
-  assert.equal(orcaCalls.length, 0)
   await worker.deactivate()
 })
 

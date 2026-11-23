@@ -764,33 +764,6 @@ function reloadOpenWorkspaces(): Promise<void> {
 }
 
 const workspacesCalls = latest()
-const AGENT_REFRESH_MS = 1_000
-let agentRefresh: ReturnType<typeof setTimeout> | undefined
-
-const agentCalls = latest()
-
-async function refreshAgentStatus(): Promise<void> {
-  const shown = read(storyWorkspaces)
-  if (!shown || shown.workspaces.length === 0) return
-  const current = agentCalls.take()
-  let agents: Record<string, LinkedWorkspace['agent'] | null>
-  try {
-    ;({ agents } = await request('shortcut.agentStatus', { ids: shown.workspaces.map((w) => w.id) }))
-  } catch {
-    return
-  }
-  const now = read(storyWorkspaces)
-  if (!current() || now?.storyId !== shown.storyId) return
-  set(storyWorkspaces, {
-    ...now,
-    workspaces: now.workspaces.map((w) => {
-      if (!Object.hasOwn(agents, w.id)) return w
-      const { agent: _previous, ...rest } = w
-      const agent = agents[w.id]
-      return agent ? { ...rest, agent } : rest
-    })
-  })
-}
 let linksVersion = 0
 let workspacesLoad: { storyId: number; linksVersion: number; done: Promise<void> } | null = null
 
@@ -825,15 +798,9 @@ async function fetchStoryWorkspaces(story: StoryDetail): Promise<void> {
     found = { storyId, workspaces: [], error: errorText(e) }
   }
   const shown = read(storyWorkspaces)?.storyId === storyId ? read(storyWorkspaces)!.workspaces : []
-  if (found.error && found.workspaces.length === 0 && shown.length > 0) {
-    found = { ...found, workspaces: shown }
-  } else {
-    const badges = new Map(shown.map((w) => [w.id, w.agent]))
-    found = { ...found, workspaces: found.workspaces.map((w) => (badges.get(w.id) ? { ...w, agent: badges.get(w.id) } : w)) }
-  }
+  if (found.error && found.workspaces.length === 0 && shown.length > 0) found = { ...found, workspaces: shown }
   if (!current() || read(detail)?.id !== storyId) return
   set(storyWorkspaces, found)
-  void refreshAgentStatus()
 }
 
 function openWorkspace(target: LinkedWorkspace): Promise<void> {
@@ -1216,15 +1183,6 @@ export function setup(ctx: PanelContext): void {
       linksVersion += 1
       void reloadOpenWorkspaces()
     }),
-    on('agent.status.changed', ({ workspaceListId }) => {
-      const shown = read(storyWorkspaces)
-      if (!workspaceListId || !shown || shown.storyId !== read(detail)?.id) return
-      if (!shown.workspaces.some((w) => w.id === workspaceListId) || agentRefresh) return
-      agentRefresh = setTimeout(() => {
-        agentRefresh = undefined
-        void refreshAgentStatus()
-      }, AGENT_REFRESH_MS)
-    }),
     plugin.on('shortcut.storyChanged', ({ id, cached }) => {
       if (read(busy) || read(detail)?.id !== id) return
       void reloadStory(id, !cached).catch(() => undefined)
@@ -1258,8 +1216,6 @@ export function setup(ctx: PanelContext): void {
         startTimers.clear()
         if (noticeTimer) clearTimeout(noticeTimer)
         noticeTimer = null
-        clearTimeout(agentRefresh)
-        agentRefresh = undefined
         stopStatusRetry()
       }
     },
@@ -1770,14 +1726,13 @@ function workspaceSourceText(item: LinkedWorkspace): string {
 }
 
 function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
-  const waiting = item.agent === 'permission'
   const isCurrent = item.branch === currentBranch()
-  const details = [item.branch, workspaceSourceText(item), waiting ? 'waiting for your permission' : null].filter(Boolean).join(' · ')
+  const details = [item.branch, workspaceSourceText(item)].filter(Boolean).join(' · ')
   return (
     <Row justify="between" align="center" gap="sm">
       <Box grow minWidth={0}>
         <List label={item.displayName}>
-          <ListItem icon={waiting ? 'warning' : item.agent === 'working' ? 'bot' : 'folder'}>
+          <ListItem icon="folder">
             <Stack gap="none">
               <Text size="sm" weight="medium" truncate>
                 {item.displayName}
@@ -1794,7 +1749,7 @@ function LinkedWorkspaceRow({ item }: { item: LinkedWorkspace }) {
           <Badge tone="success">Current</Badge>
         ) : (
           <Button size="xs" variant="outline" icon="next" disabled={read(busy)} onPress={() => openWorkspace(item)}>
-            {waiting ? 'Review it' : 'Switch to it'}
+            Switch to it
           </Button>
         )}
         {item.source === 'link' || item.branch ? (

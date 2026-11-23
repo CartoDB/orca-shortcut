@@ -4,7 +4,7 @@ import { STORY } from './fixtures'
 import { tagErrorCode } from './protocol'
 import * as panel from './panel'
 
-const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write', 'workspace:create', 'agent:launch', 'agent:read']
+const CAPABILITIES = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read', 'workspace:write', 'workspace:create', 'agent:launch']
 const SUMMARY = { ...STORY }
 
 const DEFAULT_REQUESTS = {
@@ -59,17 +59,12 @@ function connectedHost(
         if (options.failWorkspaces) throw Object.assign(new Error('ssh host unreachable'), { code: 'unavailable' })
         return {
         workspaces: [
-          ...(options.workspaces ?? []).map(({ agent: _agent, ...w }) => w),
+          ...(options.workspaces ?? []),
           ...(link && link.storyId === storyId
             ? [{ id: 'w-main', displayName: 'main work', branch: 'ada/main-work', source: 'link' as const }]
             : [])
           ]
         }
-      },
-      'shortcut.agentStatus': ({ ids }) => {
-        log('agentStatus')({ ids })
-        if (options.failWorkspaces) throw Object.assign(new Error('ssh host unreachable'), { code: 'unavailable' })
-        return { agents: Object.fromEntries((options.workspaces ?? []).filter((w) => ids.includes(w.id)).map((w) => [w.id, w.agent ?? null])) }
       },
       'shortcut.openWorkspace': (input) => {
         log('open')(input)
@@ -1554,50 +1549,13 @@ test('collapses and expands all epic sections from the list heading', async () =
   await view.unmount()
 })
 
-const rowIcon = (view: { find: (q: never) => unknown }, name: string) =>
-  (view.find({ type: 'ListItem', text: new RegExp(`^${name}`) } as never) as { props: { icon?: string } } | null)?.props.icon
-
-test("a linked workspace shows its agent's status and reloads once for a burst of its own agent's changes", async () => {
-  const asked: { name: string; input: unknown }[] = []
-  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
-  const view = await mount(panel, { host: connectedHost(asked, options) })
-  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.equal(rowIcon(view, 'sc-123-a'), 'bot')
-  assert.ok(view.find({ text: 'Switch to it' }))
-  const loads = () => asked.filter((a) => a.name === 'agentStatus').length
-  const fullLoads = asked.filter((a) => a.name === 'storyWorkspaces').length
-  const before = loads()
-  options.workspaces = [{ ...options.workspaces![0], agent: 'permission' }]
-  const event = (workspaceListId?: string) => ({ workspaceId: null, ...(workspaceListId ? { workspaceListId } : {}), paneKey: 'p', state: 'blocked' as const, receivedAt: 1 })
-  await view.emit('agent.status.changed', event('w-other'))
-  await view.emit('agent.status.changed', event())
-  await new Promise((resolve) => setTimeout(resolve, 1_100))
-  await view.settled()
-  assert.equal(loads(), before)
-  await view.emit('agent.status.changed', event('w-a'))
-  await view.emit('agent.status.changed', event('w-a'))
-  await new Promise((resolve) => setTimeout(resolve, 1_100))
-  await view.settled()
-  assert.equal(loads(), before + 1)
-  assert.equal(asked.filter((a) => a.name === 'storyWorkspaces').length, fullLoads)
-  assert.deepEqual(asked.filter((a) => a.name === 'agentStatus').at(-1)?.input, { ids: ['w-a'] })
-  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
-  assert.ok(view.find({ text: 'ada/sc-123-a · linked by branch name · waiting for your permission' }))
-  assert.ok(view.find({ text: 'Review it' }))
-  await view.unmount()
-})
-
 test("a failed workspace refresh keeps the story's workspaces instead of offering to start another", async () => {
   const asked: { name: string; input: unknown }[] = []
-  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'permission' }] }
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch' }] }
   const view = await mount(panel, { host: connectedHost(asked, options) })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   options.failWorkspaces = true
   await view.post('shortcut.linksChanged', { branch: 'ada/other' })
-  await view.emit('agent.status.changed', { workspaceId: null, workspaceListId: 'w-a', paneKey: 'p', state: 'working', receivedAt: 1 })
-  await new Promise((resolve) => setTimeout(resolve, 1_100))
-  await view.settled()
-  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
   assert.ok(view.find({ text: 'sc-123-a' }))
   assert.equal(view.find({ text: 'Start workspace' }), null)
   assert.ok(view.find({ text: /Couldn't check which workspaces/ }))
@@ -1643,24 +1601,8 @@ test('a started workspace that is the focused one refreshes the focused story', 
   await view.unmount()
 })
 
-test('every workspace load reads agent status after the list, so a change during the load still shows', async () => {
-  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'working' }] }
-  const view = await mount(panel, { host: connectedHost([], options) })
-  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.equal(rowIcon(view, 'sc-123-a'), 'bot')
-  options.workspaces = [{ ...options.workspaces![0], agent: 'permission' }]
-  await view.post('shortcut.linksChanged', { branch: 'ada/other' })
-  assert.equal(rowIcon(view, 'sc-123-a'), 'warning')
-  options.workspaces = [{ ...options.workspaces![0], agent: 'done' }]
-  await view.post('shortcut.linksChanged', { branch: 'ada/other' })
-  assert.equal(rowIcon(view, 'sc-123-a'), 'folder')
-  assert.ok(view.find({ text: 'ada/sc-123-a · linked by branch name' }))
-  assert.ok(view.find({ text: 'Switch to it' }))
-  await view.unmount()
-})
-
 test('a removed workspace leaves the story', async () => {
-  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch', agent: 'done' }] }
+  const options: Parameters<typeof connectedHost>[1] = { workspaces: [{ id: 'w-a', displayName: 'sc-123-a', branch: 'ada/sc-123-a', source: 'branch' }] }
   const view = await mount(panel, { host: connectedHost([], options) })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   options.workspaces = []
