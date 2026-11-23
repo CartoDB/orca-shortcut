@@ -23,7 +23,7 @@
 - ✏️ **Update in place:** state, owners, requester, epic, tasks, description and comments, without leaving Orca. Edits never clobber changes made in Shortcut.
 
 > [!NOTE]
-> Agents read the story themselves, so they need their own Shortcut access, such as Shortcut's MCP server at https://mcp.shortcut.com/mcp. No story text goes into the launch prompt.
+> Agents read the story themselves, so they need their own Shortcut access, such as the [Shortcut MCP server](https://mcp.shortcut.com/mcp). No story text goes into the launch prompt.
 
 ## Install
 
