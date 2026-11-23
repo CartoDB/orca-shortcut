@@ -33,7 +33,7 @@ orca plugin install cartodb.shortcut-for-orca
 Or install it from **Settings → Plugins → community marketplace**. Orca lists the access the plugin asks for and prints an `--approve` command. Then paste a Shortcut API token (**Shortcut → Settings → API Tokens**) into the panel.
 
 > [!IMPORTANT]
-> Needs Orca 1.4.259 or later.
+> Needs Orca 1.4.259 or later and its `orca` CLI, which the plugin finds on `PATH` (`orca`, or `orca-ide` on Linux), inside the macOS app, or at `ORCA_CLI`. Without the CLI, pull request matching, opening links in Orca's browser and opening the panel from the status bar are unavailable, as they are on Windows.
 
 > [!TIP]
 > Your token stays in Orca's encrypted secrets and goes only to `api.app.shortcut.com`. The plugin collects no analytics and sends nothing anywhere else.
