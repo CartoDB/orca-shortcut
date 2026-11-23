@@ -16,13 +16,11 @@
 
 ## What it does
 
-| | |
-| --- | --- |
-| **Browse** | Saved Shortcut searches as views, grouped by epic, with each story's state and type at a glance. Edit a search in Shortcut's query syntax and save it as a view. |
-| **Start work** | Creates a `sc-<id>-<slug>` worktree in the Orca project you pick and launches Claude Code, Codex, OpenCode or Gemini with the story's URL. A story that hasn't started moves to its first started state. |
-| **Follow agents** | Each story lists its workspaces. The row icon shows a working agent, and one waiting for your permission gets a **Review it** button. |
-| **Know your story** | The focused workspace's story shows in the panel and the status bar, found by manual link, `sc-<id>` in the branch, or the pull request title. Agents started there get `SHORTCUT_STORY_ID` and `SHORTCUT_STORY_URL`. |
-| **Update in place** | State, owners, requester, epic, tasks, description and comments. Edits are refused if someone changed the same text in Shortcut meanwhile. |
+- **Browse:** Saved Shortcut searches as views, grouped by epic, with each story's state and type at a glance. Edit a search in Shortcut's query syntax and save it as a view.
+- **Start work:** Creates a `sc-<id>-<slug>` worktree in the Orca project you pick and launches Claude Code, Codex, OpenCode or Gemini with the story's URL. A story that hasn't started moves to its first started state.
+- **Follow agents:** Each story lists its workspaces. The row icon shows a working agent, and one waiting for your permission gets a **Review it** button.
+- **Know your story:** The focused workspace's story shows in the panel and the status bar, found by manual link, `sc-<id>` in the branch, or the pull request title.
+- **Update in place:** State, owners, requester, epic, tasks, description and comments. Edits are refused if someone changed the same text in Shortcut meanwhile.
 
 > [!NOTE]
 > Agents read the story themselves, so they need their own Shortcut access, such as a Shortcut MCP server. No story text goes into the launch prompt.
@@ -49,7 +47,6 @@ Or install it from **Settings → Plugins → community marketplace**. Orca list
 | Stories per list | 25 |
 | Move a story to started when you start its workspace | On |
 | Instructions for a new-workspace agent (`{id}`, `{url}`; the story's URL is always included) | Built-in |
-| Tell agents their workspace's story | On |
 | Open the workspace's story when you switch workspaces | On |
 | Open links in | Your default browser, or Orca's built-in browser |
 

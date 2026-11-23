@@ -31,7 +31,6 @@ const PROJECT_CACHE_MS = 30_000
 const LISTED_CACHE_MS = 1_000
 const STORY_CACHE_MS = 60_000
 const MAX_RELOADED_STORIES = 300
-const AGENT_ENV_BUDGET_MS = 1_500
 const JUST_FETCHED_MS = 2_000
 const REFRESH_AFTER_WRITE_MS = 8_000
 
@@ -545,31 +544,6 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('shortcut.startsInProgress', () => ({ storyIds: [...starting] }))
 
   handle('shortcut.setTask', ({ id, taskId, complete }) => written(id, (c) => c.setTaskComplete(id, taskId, complete)))
-
-  async function storyForWorkspace(workspaceId: string): Promise<{ id: number; url: string | null } | null> {
-    const id = await localStoryId((await findWorkspace(workspaceId))?.branch ?? null)
-    if (id === null) return null
-    return { id, url: stories.peek(id)?.url ?? (await client()).storyUrl(id) }
-  }
-
-  orca.hooks.on('agent.launch.before', async (event, next) => {
-    if (!event.workspaceId || (await orca.settings.get('agentStoryEnv')) === false || !(await hasToken())) return next()
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const late = new Promise<'late'>((resolve) => {
-      timer = setTimeout(() => resolve('late'), AGENT_ENV_BUDGET_MS)
-    })
-    try {
-      const found = await Promise.race([storyForWorkspace(event.workspaceId), late])
-      if (found === 'late') orca.log(`agent launch: finding the story of ${event.workspaceId} took over ${AGENT_ENV_BUDGET_MS} ms; started without it`)
-      if (!found || found === 'late') return next()
-      return next({ ...event, env: { SHORTCUT_STORY_ID: String(found.id), ...(found.url ? { SHORTCUT_STORY_URL: found.url } : {}), ...event.env } })
-    } catch (error) {
-      logError('story for agent launch', error)
-      return next()
-    } finally {
-      clearTimeout(timer)
-    }
-  })
 
   handle('shortcut.workspaceStory', async ({ branch, displayName }) => ({
     story: await currentWorkspaceStory(branch, displayName ?? null)

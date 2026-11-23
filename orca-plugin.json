@@ -90,13 +90,6 @@
         "default": true
       },
       {
-        "key": "agentStoryEnv",
-        "title": "Tell agents their workspace's story",
-        "description": "Agents started in a workspace linked to a story get SHORTCUT_STORY_ID and SHORTCUT_STORY_URL in their environment.",
-        "type": "boolean",
-        "default": true
-      },
-      {
         "key": "followWorkspace",
         "title": "Open the workspace's story when you switch workspaces",
         "description": "When the panel shows the story list or the previous workspace's story, switching to a workspace with a linked story opens that story.",
@@ -117,11 +110,6 @@
           "Your default browser",
           "Orca's built-in browser"
         ]
-      }
-    ],
-    "hooks": [
-      {
-        "event": "agent.launch.before"
       }
     ]
   },
