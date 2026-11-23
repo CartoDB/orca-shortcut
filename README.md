@@ -16,11 +16,11 @@
 
 ## What it does
 
-- **Browse:** Saved Shortcut searches as views, grouped by epic, with each story's state and type at a glance. Edit a search in Shortcut's query syntax and save it as a view.
-- **Start work:** Creates a `sc-<id>-<slug>` worktree in the Orca project you pick and launches Claude Code, Codex, OpenCode or Gemini with the story's URL. A story that hasn't started moves to its first started state.
-- **Follow agents:** Each story lists its workspaces. The row icon shows a working agent, and one waiting for your permission gets a **Review it** button.
-- **Know your story:** The focused workspace's story shows in the panel and the status bar, found by manual link, `sc-<id>` in the branch, or the pull request title.
-- **Update in place:** State, owners, requester, epic, tasks, description and comments. Edits are refused if someone changed the same text in Shortcut meanwhile.
+- 🔎 **Browse:** your saved Shortcut searches, grouped by epic, with every story's state and type at a glance. Tweak a search in Shortcut's own syntax and keep it as a view.
+- 🚀 **Start work:** one story, one fresh `sc-<id>-<slug>` worktree, with an agent handed the story's URL. Unstarted stories move to started for you.
+- 🤖 **Follow agents:** see every workspace on a story, spot the agent that's working, and jump to the one waiting on you with **Review it**.
+- 📍 **Know your story:** the workspace you're in shows its story in the panel and status bar, matched by manual link, `sc-<id>` in the branch, or the PR title.
+- ✏️ **Update in place:** state, owners, requester, epic, tasks, description and comments, without leaving Orca. Edits never clobber changes made in Shortcut.
 
 > [!NOTE]
 > Agents read the story themselves, so they need their own Shortcut access, such as a Shortcut MCP server. No story text goes into the launch prompt.
