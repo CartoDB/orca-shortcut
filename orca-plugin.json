@@ -10,8 +10,22 @@
   "icon": "assets/icon.png",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "The Shortcut mark on a dark tile beside the title \"Shortcut for Orca\" and the tagline \"Stories in your sidebar, tied to workspaces and agents\"."
+    "alt": "A flag with two branching lines on a dark tile beside the title \"Shortcut for Orca\" and the tagline \"Stories in your sidebar, tied to workspaces and agents\"."
   },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-1.png",
+      "alt": "The Shortcut panel listing made-up stories grouped by epic, with the current workspace's story at the top."
+    },
+    {
+      "path": "assets/screenshot-2.png",
+      "alt": "A made-up story with two workspaces: one current with its agent working, one whose agent is waiting for permission with a Review it button."
+    },
+    {
+      "path": "assets/screenshot-3.png",
+      "alt": "A made-up story with the start-workspace form and its Details section open, showing owners, requester, epic and labels."
+    }
+  ],
   "engines": {
     "orca": ">=1.4.259"
   },

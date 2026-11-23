@@ -4,6 +4,10 @@ An [Orca](https://www.onorca.dev) plugin that brings [Shortcut](https://shortcut
 
 Orca integrates Linear and Jira natively. Native Shortcut support is proposed in [stablyai/orca#16248](https://github.com/stablyai/orca/issues/16248) and [stablyai/orca#16249](https://github.com/stablyai/orca/pull/16249), and is the better long-term home: Orca's task board, reference links and `orca` CLI integrations are only available to core providers. This plugin covers the day-to-day loop without changes to Orca itself.
 
+Shortcut for Orca is an independent plugin, not made or endorsed by Shortcut or by Orca.
+
+**Your data:** your Shortcut API token stays in Orca's encrypted secrets on your machine and is sent only to Shortcut's API. The plugin sends nothing anywhere else and collects no analytics. Orca shows it as having full access because it runs a worker process to reach Shortcut; [Access](#access) lists exactly what it does.
+
 ## Features
 
 - **Story list:** shows one saved view at a time, picked from the dropdown at the top. A view is a named Shortcut search, and the search box below it holds the selected view's search (`owner:<your mention name> !is:done !is:archived` for "My active stories"). Edit it with Shortcut's query syntax (`is:started team:infra "token refresh"`) and press Enter to run it; changes can then be saved to the view, saved as a new view, or discarded, and a search Shortcut rejects is explained under the box. An edited search with no results links to Shortcut's search operator guide. The views button lists every view to reorder, rename, copy its search (to share with a teammate, who pastes it, swaps in their own mention name where needed, presses Enter and saves it as a new view) or delete; deleting the last view brings back the default. The panel reopens on the last view you picked, and "Show more" loads the next page of results. Stories are grouped into collapsible sections by epic. Each row shows its state in colour (blocked in red, waiting in amber, in progress in blue, done in green) and the story type as its icon.
@@ -17,23 +21,18 @@ Orca integrates Linear and Jira natively. Native Shortcut support is proposed in
 
 ## Install
 
-The plugin lives in a private CARTO repository, so it installs from Git with your own GitHub access. It needs Orca 1.4.259 or later.
+It needs Orca 1.4.259 or later.
 
-1. Let Git on your machine read private CARTO repositories; Orca uses your Git credentials and never prompts for them. Either run `gh auth login` and then `gh auth setup-git`, or use an SSH key added to GitHub.
-2. Install from the `main` branch:
+- **From Orca:** Settings → Plugins, search the community marketplace for "Shortcut for Orca", and install it. If the community marketplace isn't there, add it with the URL `https://github.com/stablyai/orca-community-plugins.git` and ref `main`.
+- **From the command line:**
 
-   ```sh
-   orca plugin install CartoDB/orca-shortcut@main
-   ```
+  ```sh
+  orca plugin install cartodb.shortcut-for-orca
+  ```
 
-   With an SSH key on GitHub instead of `gh`:
+  Orca stops with `approval_required` and lists the access the plugin asks for (see [Access](#access)). Run the `--approve` command it prints to install.
 
-   ```sh
-   orca plugin install 'git@github.com:CartoDB/orca-shortcut.git#main'
-   ```
-
-   Orca stops with `approval_required` and lists the access the plugin asks for (see [Access](#access)). Run the `--approve` command it prints to install. `git_auth_failed` means Git can't read the repository yet; the error says what to set up.
-3. To get the latest commit on `main`, run `orca plugin update --all`. An update that asks for no new access keeps its approval; one that does asks again, and the installed version keeps running until you approve.
+`orca plugin update cartodb.shortcut-for-orca` installs the newest version. An update that asks for no new access keeps its approval; one that does asks again, and the installed version keeps running until you approve.
 
 To remove it: `orca plugin uninstall cartodb.shortcut-for-orca`.
 
