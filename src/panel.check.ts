@@ -4,7 +4,15 @@ import { STORY } from './fixtures'
 const capabilities = ['secrets:own', 'settings:own', 'storage:own', 'workspace:read']
 const stories = [
   STORY,
-  { ...STORY, id: 124, name: 'Add SSO for the admin console', type: 'feature', stateName: 'In Progress', stateType: 'started' as const, owners: ['Ada Lovelace'] },
+  {
+    ...STORY,
+    id: 124,
+    name: 'Add SSO for the admin console',
+    type: 'feature',
+    stateName: 'In Progress',
+    stateType: 'started' as const,
+    owners: ['Ada Lovelace']
+  },
   { ...STORY, id: 131, name: 'Document the release process', type: 'chore', stateName: 'Ready', owners: [], epic: null }
 ]
 const workspace = [
@@ -14,7 +22,13 @@ const workspace = [
 const longStory = {
   ...STORY,
   description: 'Long description. '.repeat(1200),
-  comments: Array.from({ length: 25 }, (_, i) => ({ id: i, author: 'Grace Hopper', createdAt: '2026-11-01T11:00:00Z', text: 'A long comment. '.repeat(200) })),
+  comments: Array.from({ length: 25 }, (_, i) => ({
+    id: i,
+    author: 'Grace Hopper',
+    authorId: 'u-2',
+    createdAt: '2026-11-01T11:00:00Z',
+    text: 'A long comment. '.repeat(200)
+  })),
   tasks: Array.from({ length: 12 }, (_, i) => ({ id: i, description: `Task ${i} `.repeat(30), complete: i % 2 === 0 })),
   owners: Array.from({ length: 20 }, (_, i) => `Owner number ${i} with a long display name`),
   ownerIds: Array.from({ length: 20 }, (_, i) => `u-${i}`)
@@ -24,7 +38,15 @@ const ME_STATUS = { configured: true, user: { id: 'u-me', mentionName: 'ada', na
 const PROJECTS = { projects: [{ id: 'github:acme/api', name: 'api' }], currentProjectId: 'github:acme/api' }
 const AUTH = { id: 77, name: 'Auth hardening', url: 'https://app.shortcut.com/acme/epic/77' }
 const BILLING = { id: 78, name: 'Usage-based billing', url: 'https://app.shortcut.com/acme/epic/78' }
-const summary = (id: number, name: string, type: string, stateName: string, stateType: 'unstarted' | 'started' | 'done', epic: typeof AUTH | null, owners: string[]) => ({
+const summary = (
+  id: number,
+  name: string,
+  type: string,
+  stateName: string,
+  stateType: 'unstarted' | 'started' | 'done',
+  epic: typeof AUTH | null,
+  owners: string[]
+) => ({
   ...STORY,
   id,
   name,
@@ -80,15 +102,32 @@ const showcaseStory = {
   ],
   branches: [],
   comments: [
-    { id: 1, author: 'Grace Hopper', authorId: 'u-2', createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), text: 'Seen on the mobile app after it wakes from sleep.' },
-    { id: 2, author: 'Ada Lovelace', authorId: 'u-me', createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(), text: 'PR is up: refresh happens a minute early and a 401 retries once.' }
+    {
+      id: 1,
+      author: 'Grace Hopper',
+      authorId: 'u-2',
+      createdAt: new Date(Date.now() - 26 * 3_600_000).toISOString(),
+      text: 'Seen on the mobile app after it wakes from sleep.'
+    },
+    {
+      id: 2,
+      author: 'Ada Lovelace',
+      authorId: 'u-me',
+      createdAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+      text: 'PR is up: refresh happens a minute early and a 401 retries once.'
+    }
   ]
 }
 const showcaseRequests = {
   'shortcut.status': () => ME_STATUS,
   'shortcut.stories': () => ({ stories: showcaseList, total: showcaseList.length }),
   'shortcut.orcaProjects': () => PROJECTS,
-  'shortcut.members': () => ({ members: [{ id: 'u-me', name: 'Ada Lovelace', mentionName: 'ada' }, { id: 'u-2', name: 'Grace Hopper', mentionName: 'grace' }] }),
+  'shortcut.members': () => ({
+    members: [
+      { id: 'u-me', name: 'Ada Lovelace', mentionName: 'ada' },
+      { id: 'u-2', name: 'Grace Hopper', mentionName: 'grace' }
+    ]
+  }),
   'shortcut.epics': () => ({ epics: [AUTH, BILLING] })
 }
 const showcaseWorkspace = [

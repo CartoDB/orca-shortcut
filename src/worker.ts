@@ -13,7 +13,18 @@ import {
   type WorktreePullRequest,
   type WorktreePullRequests
 } from './orca-cli'
-import { defaultViews, OPEN_REQUEST_KEY, readErrorCode, VIEWS_KEY, tagErrorCode, type ConnectionStatus, type LinkedWorkspace, type OrcaProject, type StoryCodeRefs, type WorkspaceStory } from './protocol'
+import {
+  defaultViews,
+  OPEN_REQUEST_KEY,
+  readErrorCode,
+  VIEWS_KEY,
+  tagErrorCode,
+  type ConnectionStatus,
+  type LinkedWorkspace,
+  type OrcaProject,
+  type StoryCodeRefs,
+  type WorkspaceStory
+} from './protocol'
 import { copyToClipboard } from './clipboard'
 import { ShortcutClient, ShortcutError, type StoryDetail, type WorkspaceMember } from './shortcut'
 
@@ -309,7 +320,13 @@ export default function activate(orca: OrcaWorkerApi): void {
       if (seq !== statusSeq) return
       if (early !== null && !stories.peek(early) && statusDrawn !== early) {
         statusDrawn = early
-        await orca.host.call('statusBar.update', { id: STATUS_ITEM, visible: true, text: `sc-${early}`, tooltip: `sc-${early} (Shortcut story)`, tone: 'neutral' })
+        await orca.host.call('statusBar.update', {
+          id: STATUS_ITEM,
+          visible: true,
+          text: `sc-${early}`,
+          tooltip: `sc-${early} (Shortcut story)`,
+          tone: 'neutral'
+        })
       }
       const linked = token ? await currentWorkspaceStory(currentBranch, currentDisplayName) : null
       if (seq !== statusSeq) return
@@ -497,19 +514,15 @@ export default function activate(orca: OrcaWorkerApi): void {
     requireText(body)
     const since = Date.now()
     const earlier = new Set((stories.peek(id)?.comments ?? []).map((comment) => comment.id))
-    return written(
-      id,
-      (c) => c.addComment(id, body),
-      {
-        on: MAYBE_WRITTEN,
-        check: async (story) => {
-          const user = await me()
-          return story.comments.some(
-            (comment) => !earlier.has(comment.id) && comment.authorId === user.id && comment.text === body && Date.parse(comment.createdAt) >= since - 60_000
-          )
-        }
+    return written(id, (c) => c.addComment(id, body), {
+      on: MAYBE_WRITTEN,
+      check: async (story) => {
+        const user = await me()
+        return story.comments.some(
+          (comment) => !earlier.has(comment.id) && comment.authorId === user.id && comment.text === body && Date.parse(comment.createdAt) >= since - 60_000
+        )
       }
-    )
+    })
   })
 
   handle('shortcut.members', async () => ({ members: await (await client()).listMembers() }))
@@ -739,7 +752,11 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   type StartOptions = { project: ProjectChoice; agent: string | null; activate: boolean }
 
-  async function createWorkspace(story: StoryDetail, name: string, { project, agent, activate }: StartOptions): Promise<{ workspaceId: string; warning: string | null }> {
+  async function createWorkspace(
+    story: StoryDetail,
+    name: string,
+    { project, agent, activate }: StartOptions
+  ): Promise<{ workspaceId: string; warning: string | null }> {
     const prompt = agent ? buildLaunchPrompt(story, await stringSetting(orca, 'launchInstructions')) : null
     try {
       const { workspaceId } = await orca.host.call('workspace.create', {
@@ -768,15 +785,16 @@ export default function activate(orca: OrcaWorkerApi): void {
           return { movedTo: null, failed: `The workspace was created, but moving sc-${story.id} failed: ${errorParts(error).errorDetail}` }
         }
       )
-      const row = await findWorkspace(created.workspaceId).catch(
-        (error) => {
-          logError(`find the new workspace of sc-${story.id}`, error)
-          return null
-        }
-      )
+      const row = await findWorkspace(created.workspaceId).catch((error) => {
+        logError(`find the new workspace of sc-${story.id}`, error)
+        return null
+      })
       const branch = row?.branch ? shortBranch(row.branch) : null
       let warning = created.warning
-      if (!row) warning = [warning, `Orca didn't list the new workspace, so it may not be linked to sc-${story.id}; link it from the story if it doesn't show there.`].filter(Boolean).join(' ')
+      if (!row)
+        warning = [warning, `Orca didn't list the new workspace, so it may not be linked to sc-${story.id}; link it from the story if it doesn't show there.`]
+          .filter(Boolean)
+          .join(' ')
       if (branch && storyIdFromBranch(branch) !== story.id) {
         try {
           await mutateLinks((current) => ({ ...current, [branch]: { storyId: story.id } }))

@@ -58,11 +58,9 @@ function connectedHost(
         log('storyWorkspaces')({ storyId })
         if (options.failWorkspaces) throw Object.assign(new Error('ssh host unreachable'), { code: 'unavailable' })
         return {
-        workspaces: [
-          ...(options.workspaces ?? []),
-          ...(link && link.storyId === storyId
-            ? [{ id: 'w-main', displayName: 'main work', branch: 'ada/main-work', source: 'link' as const }]
-            : [])
+          workspaces: [
+            ...(options.workspaces ?? []),
+            ...(link && link.storyId === storyId ? [{ id: 'w-main', displayName: 'main work', branch: 'ada/main-work', source: 'link' as const }] : [])
           ]
         }
       },
@@ -150,7 +148,10 @@ test('asks for a token when not connected and connects', async () => {
   assert.ok(view.find({ text: /rejected the API token/ }))
   await view.type({ label: 'API token' }, 'good', { replace: true })
   await view.press({ text: 'Connect' })
-  assert.ok(view.summary().some((line) => line.includes('No stories')), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line.includes('No stories')),
+    view.summary().join('; ')
+  )
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -163,7 +164,10 @@ test('lists my stories, opens one, changes state and links the workspace', async
   assert.deepEqual(asked[0], { name: 'stories', input: { query: 'owner:ada !is:done !is:archived' } })
 
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line === 'Heading "Fix token refresh"'),
+    view.summary().join('; ')
+  )
   assert.ok(JSON.stringify(view.tree()).includes('Tokens expire **early**.'))
 
   assert.equal(view.find({ type: 'Select', label: 'State' }), null)
@@ -192,7 +196,10 @@ test('lists my stories, opens one, changes state and links the workspace', async
     agent: 'claude',
     activate: true
   })
-  assert.ok(view.summary().some((line) => line.includes('Creating sc-123-fix-token-refresh')) || JSON.stringify(view.tree()).includes('Creating sc-123-fix-token-refresh'))
+  assert.ok(
+    view.summary().some((line) => line.includes('Creating sc-123-fix-token-refresh')) ||
+      JSON.stringify(view.tree()).includes('Creating sc-123-fix-token-refresh')
+  )
   assert.equal(view.find({ text: 'Start workspace' }), null)
   await view.post('shortcut.workspaceStarted', {
     storyId: 123,
@@ -467,7 +474,7 @@ test('a failed member or epic list can be retried', async () => {
   await view.unmount()
 })
 
-function followHost(settingsValues: Record<string, unknown> = {}, storyGate?: Promise<void>, lookupGate?: Promise<void>) {
+function followHost(settingsValues: Record<string, string | number | boolean> = {}, storyGate?: Promise<void>, lookupGate?: Promise<void>) {
   const byBranch: Record<string, number> = { 'ws-a': 200, 'ws-b': 123 }
   return testHost({
     settings: settingsValues,
@@ -492,7 +499,7 @@ function followHost(settingsValues: Record<string, unknown> = {}, storyGate?: Pr
   })
 }
 
-const switchTo = (view: { emit: (event: 'workspace.changed', payload: unknown) => Promise<void> }, branch: string | null) =>
+const switchTo = (view: Pick<Awaited<ReturnType<typeof mount>>, 'emit'>, branch: string | null) =>
   view.emit('workspace.changed', { context: branch ? { branch, displayName: branch, terminals: [] } : null })
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20))
@@ -752,7 +759,12 @@ test('the search box holds the view search; an edited search can be saved, saved
   await view.type({ label: 'Search stories' }, 'label:infra', { replace: true, submit: true })
   await view.press({ type: 'Button', text: 'Save as new view' })
   await view.type({ label: 'New view name' }, 'Infra', { submit: true })
-  assert.deepEqual(stored().map((v) => [v.name, v.query]).at(-1), ['Infra', 'label:infra'])
+  assert.deepEqual(
+    stored()
+      .map((v) => [v.name, v.query])
+      .at(-1),
+    ['Infra', 'label:infra']
+  )
   assert.equal(view.persisted.plugin['shortcut.activeView'], stored().at(-1)!.id)
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
 
@@ -786,7 +798,10 @@ test('views are reordered, renamed, copied and deleted from the view manager', a
   await view.type({ label: 'View name' }, 'my active STORIES', { replace: true })
   assert.ok(view.find({ text: 'A view with this name already exists.' }))
   await view.type({ label: 'View name' }, 'Bugs', { replace: true, submit: true })
-  assert.deepEqual((view.persisted.storage['shortcut.views'] as { name: string }[]).map((v) => v.name), ['My active stories', 'Bugs'])
+  assert.deepEqual(
+    (view.persisted.storage['shortcut.views'] as { name: string }[]).map((v) => v.name),
+    ['My active stories', 'Bugs']
+  )
   await view.press({ label: 'Rename Bugs' })
   await view.press({ label: 'Cancel' })
   assert.equal(view.find({ label: 'View name' }), null)
@@ -804,7 +819,10 @@ test('views are reordered, renamed, copied and deleted from the view manager', a
   await view.press({ type: 'Button', text: 'Delete' })
   assert.deepEqual(ids(), [])
   assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done !is:archived')
-  assert.deepEqual((view.find({ label: 'View' })!.props.options as { label: string }[]).map((o) => o.label), ['My active stories'])
+  assert.deepEqual(
+    (view.find({ label: 'View' })!.props.options as { label: string }[]).map((o) => o.label),
+    ['My active stories']
+  )
   await view.press({ label: 'Manage views' })
   assert.equal(view.find({ label: 'Rename My active stories' }), null)
   await view.unmount()
@@ -827,7 +845,10 @@ test('a rejected search is shown at the box, replaces the list, and cannot be sa
   await view.submit({ label: 'Search stories' })
   assert.equal(view.find({ text: 'Press Enter to search.' }), null)
   assert.ok(view.find({ text: 'Shortcut rejected this search: Unknown operator: onwer' }))
-  assert.ok(view.summary().some((line) => line.includes("Shortcut couldn't run this search")), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line.includes("Shortcut couldn't run this search")),
+    view.summary().join('; ')
+  )
   assert.equal(view.find({ type: 'ListItem', text: /^Fix token refresh/ }), null)
   assert.equal(view.find({ type: 'Button', text: 'Update view' })!.disabled, true)
   assert.equal(view.find({ type: 'Button', text: 'Save as new view' })!.disabled, true)
@@ -888,11 +909,14 @@ test('saved views written with {me} are rewritten with the mention name', async 
   )
   assert.equal(view.find({ label: 'Search stories' })!.props.value, 'owner:ada !is:done')
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
-  assert.deepEqual(asked.filter((a) => a.name === 'stories'), [{ name: 'stories', input: { query: 'owner:ada !is:done' } }])
+  assert.deepEqual(
+    asked.filter((a) => a.name === 'stories'),
+    [{ name: 'stories', input: { query: 'owner:ada !is:done' } }]
+  )
   await view.unmount()
 })
 
-test('connecting as another account after disconnecting loads that account\'s default view', async () => {
+test("connecting as another account after disconnecting loads that account's default view", async () => {
   const asked: { query: string }[] = []
   let user: { id: string; mentionName: string; name: string } | null = { id: 'u-me', mentionName: 'ada', name: 'Ada' }
   const view = await mount(panel, {
@@ -1065,7 +1089,14 @@ test('a story moved when its workspace starts is refreshed in the list', async (
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
   const loads = asked.filter((a) => a.name === 'stories').length
-  await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-x', displayName: 'x', branch: 'ada/sc-123-x', warning: null, movedTo: 'In Progress' })
+  await view.post('shortcut.workspaceStarted', {
+    storyId: 123,
+    name: 'sc-123-x',
+    displayName: 'x',
+    branch: 'ada/sc-123-x',
+    warning: null,
+    movedTo: 'In Progress'
+  })
   assert.equal(asked.filter((a) => a.name === 'stories').length, loads + 1)
   assert.ok(view.find({ text: /Moved sc-123 to In Progress/ }))
   await view.unmount()
@@ -1090,7 +1121,10 @@ test('moving views before one was ever picked keeps the shown view selected', as
   const view = await mount(panel, { host: connectedHost([], { storage: { 'shortcut.views': TWO_VIEWS } }) })
   await view.press({ label: 'Manage views' })
   await view.press({ label: 'Move My active stories down' })
-  assert.deepEqual((view.persisted.storage['shortcut.views'] as { id: string }[]).map((v) => v.id), ['bugs', 'mine'])
+  assert.deepEqual(
+    (view.persisted.storage['shortcut.views'] as { id: string }[]).map((v) => v.id),
+    ['bugs', 'mine']
+  )
   assert.equal(view.find({ label: 'View' })!.props.value, 'mine')
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
   await view.unmount()
@@ -1106,7 +1140,10 @@ test('stored views are read leniently and unreadable ones are kept', async () =>
   const view = await mount(panel, { host: connectedHost([], { storage: { 'shortcut.views': stored } }) })
   assert.equal(view.find({ label: 'Search stories' })!.props.value, 'is:blocked')
   assert.equal(view.find({ text: 'Unsaved changes' }), null)
-  assert.deepEqual((view.find({ label: 'View' })!.props.options as { value: string }[]).map((o) => o.value), ['a', 'c'])
+  assert.deepEqual(
+    (view.find({ label: 'View' })!.props.options as { value: string }[]).map((o) => o.value),
+    ['a', 'c']
+  )
   await view.press({ label: 'Manage views' })
   await view.press({ label: 'Delete C' })
   await view.press({ type: 'Button', text: 'Delete' })
@@ -1149,7 +1186,10 @@ test('a story shows at once from its list row while the rest loads', async () =>
   }, 30)
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(during.includes('Heading "Fix token refresh"'), during.join('; '))
-  assert.ok(during.some((line) => line.includes('Spinner')), during.join('; '))
+  assert.ok(
+    during.some((line) => line.includes('Spinner')),
+    during.join('; ')
+  )
   assert.ok(!during.some((line) => line.startsWith('Heading "Workspace')), during.join('; '))
   assert.ok(JSON.stringify(view.tree()).includes('Tokens expire **early**.'))
 
@@ -1240,9 +1280,9 @@ test('a branch-name link is explained and can be unlinked', async () => {
 test('groups stories by epic, alphabetically, with No epic last', async () => {
   const list = [
     { ...SUMMARY, id: 1, name: 'Loose end', epic: null },
-    { ...SUMMARY, id: 2, name: 'Rotate keys', epic: { id: 9, name: 'Security' } },
-    { ...SUMMARY, id: 3, name: 'Refresh tokens', epic: { id: 77, name: 'Auth hardening' } },
-    { ...SUMMARY, id: 4, name: 'Audit log', epic: { id: 9, name: 'Security' } }
+    { ...SUMMARY, id: 2, name: 'Rotate keys', epic: { id: 9, name: 'Security', url: null } },
+    { ...SUMMARY, id: 3, name: 'Refresh tokens', epic: { id: 77, name: 'Auth hardening', url: null } },
+    { ...SUMMARY, id: 4, name: 'Audit log', epic: { id: 9, name: 'Security', url: null } }
   ]
   const host = testHost({
     requests: {
@@ -1260,7 +1300,10 @@ test('groups stories by epic, alphabetically, with No epic last', async () => {
 test('reopens the story that was open when the panel last closed', async () => {
   const host = connectedHost([], { storage: { 'shortcut.openStoryId': 123 } })
   const view = await mount(panel, { host })
-  assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line === 'Heading "Fix token refresh"'),
+    view.summary().join('; ')
+  )
   await view.press({ text: '‹ Back' })
   assert.equal(view.persisted.storage['shortcut.openStoryId'], null)
   await view.unmount()
@@ -1278,7 +1321,10 @@ test('forgets a remembered story that no longer exists', async () => {
   })
   const view = await mount(panel, { host })
   assert.equal(view.persisted.storage['shortcut.openStoryId'], null)
-  assert.ok(view.summary().some((line) => line.includes('No stories')), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line.includes('No stories')),
+    view.summary().join('; ')
+  )
   assert.equal(view.find({ role: 'alert' }), null)
   await view.unmount()
 })
@@ -1298,7 +1344,12 @@ test('colours each story state and marks the type with an icon', async () => {
   })
   const view = await mount(panel, { host })
   const tree = JSON.stringify(view.tree())
-  for (const [state, tone] of [['Blocked', 'danger'], ['In Review', 'accent'], ['Waiting for Customer Reply', 'warning'], ['Done', 'success']]) {
+  for (const [state, tone] of [
+    ['Blocked', 'danger'],
+    ['In Review', 'accent'],
+    ['Waiting for Customer Reply', 'warning'],
+    ['Done', 'success']
+  ]) {
     assert.ok(tree.includes(`{"type":"Text","props":{"tone":"${tone}","size":"xs","weight":"medium"},"children":["${state}"]}`), state)
   }
   assert.ok(tree.includes('{"type":"Text","props":{"muted":true,"size":"xs"},"children":["Backlog"]}'))
@@ -1318,7 +1369,7 @@ test('shows tasks with progress, code status and tabbed comments, and ticks a ta
       { id: 1, description: 'Write the fix', complete: true },
       { id: 2, description: 'Add a regression test', complete: false }
     ],
-    pullRequests: [{ id: 10, number: 42, title: 'Fix refresh', url: 'https://github.com/a/b/pull/42', status: 'merged' as const, target: 'main' }],
+    pullRequests: [{ id: 10, number: 42, title: 'Fix refresh', url: 'https://github.com/a/b/pull/42', status: 'merged' as const, target: 'main', branch: '' }],
     branches: [{ name: 'ada/sc-123-spike', url: 'https://github.com/a/b/tree/y' }]
   }
   const host = testHost({
@@ -1409,10 +1460,7 @@ test('opens the story and its epic in the default browser', async () => {
   await view.press({ type: 'Button', text: /^sc-123/ })
   await view.toggle({ type: 'Collapsible', label: 'Details' })
   await view.press({ label: 'Open epic in Shortcut' })
-  assert.deepEqual(host.callsOf('shell.openExternal'), [
-    { url: 'https://app.shortcut.com/acme/story/123' },
-    { url: 'https://app.shortcut.com/acme/epic/77' }
-  ])
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://app.shortcut.com/acme/story/123' }, { url: 'https://app.shortcut.com/acme/epic/77' }])
   assert.deepEqual(asked, [])
   assert.deepEqual(view.refusals, [])
   await view.unmount()
@@ -1432,7 +1480,9 @@ test("opens links in Orca's built-in browser when set to", async () => {
 test('a workspace found through a pull request says so and can be unlinked', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, {
-    host: connectedHost(asked, { workspaces: [{ id: 'w1', displayName: 'app studio b2', branch: 'feature/app-studio-b2', source: 'pr', pullRequest: 28680 } as never] })
+    host: connectedHost(asked, {
+      workspaces: [{ id: 'w1', displayName: 'app studio b2', branch: 'feature/app-studio-b2', source: 'pr', pullRequest: 28680 } as never]
+    })
   })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
   assert.ok(view.find({ text: 'feature/app-studio-b2 · linked by PR #28680' }))
@@ -1484,7 +1534,7 @@ test('a failed workspace check is shown, not mistaken for no workspace', async (
 })
 
 test('huge stories stay within render limits', async () => {
-  const comments = Array.from({ length: 30 }, (_, i) => ({ id: i, author: 'G', createdAt: '2026-11-01T00:00:00Z', text: 'x'.repeat(50_000) }))
+  const comments = Array.from({ length: 30 }, (_, i) => ({ id: i, author: 'G', authorId: null, createdAt: '2026-11-01T00:00:00Z', text: 'x'.repeat(50_000) }))
   const big = { ...STORY, description: 'd'.repeat(120_000), comments, tasks: [{ id: 1, description: 't'.repeat(5_000), complete: false }] }
   const host = testHost({
     requests: {
@@ -1495,7 +1545,10 @@ test('huge stories stay within render limits', async () => {
   })
   const view = await mount(panel, { host })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.summary().some((line) => line === 'Heading "Fix token refresh"'), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line === 'Heading "Fix token refresh"'),
+    view.summary().join('; ')
+  )
   assert.ok(view.find({ text: /open the story in Shortcut to read all of it/ }))
   assert.equal(view.findAll({ type: 'Checkbox' }).length, 1)
   await view.select({ label: 'Story content' }, 'comments')
@@ -1524,7 +1577,10 @@ test('opening a story from the status bar keeps an unsent comment and says so', 
   await view.press({ text: '‹ Back' })
   await storage.set('shortcut.openRequest', 999)
   await view.settled()
-  assert.ok(view.summary().some((line) => line === 'Heading "Other story"'), view.summary().join('; '))
+  assert.ok(
+    view.summary().some((line) => line === 'Heading "Other story"'),
+    view.summary().join('; ')
+  )
   assert.equal(view.valueOf({ label: 'Add a comment' }), '')
   await view.unmount()
 })
@@ -1594,7 +1650,14 @@ test('a started workspace that is the focused one refreshes the focused story', 
   await view.emit('workspace.changed', { context: { branch: 'ada/brave-otter', displayName: 'brave-otter', terminals: [] } })
   const lookups = () => asked.filter((a) => a.name === 'workspaceStory').length
   const before = lookups()
-  await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-x', displayName: 'brave-otter', branch: 'ada/brave-otter', warning: null, movedTo: null })
+  await view.post('shortcut.workspaceStarted', {
+    storyId: 123,
+    name: 'sc-123-x',
+    displayName: 'brave-otter',
+    branch: 'ada/brave-otter',
+    warning: null,
+    movedTo: null
+  })
   assert.equal(lookups(), before + 1)
   await view.post('shortcut.workspaceStarted', { storyId: 123, name: 'sc-123-y', displayName: 'other', branch: 'ada/other', warning: null, movedTo: null })
   assert.equal(lookups(), before + 1)

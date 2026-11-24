@@ -19,10 +19,34 @@ const PROJECTS = {
   truncated: false
 }
 
-const MAIN_WORK = { id: 'w-main', kind: 'worktree', name: 'main-work', path: '/w/main-work', branch: 'refs/heads/ada/main-work', projectId: 'github:acme/api', hostId: 'local' }
-const CREATED = { id: 'w-new', kind: 'worktree', name: 'sc-123-fix-token-refresh', path: '/w/new', branch: 'refs/heads/ada/sc-123-fix-token-refresh', projectId: 'github:acme/api', hostId: 'local' }
+const MAIN_WORK = {
+  id: 'w-main',
+  kind: 'worktree',
+  name: 'main-work',
+  path: '/w/main-work',
+  branch: 'refs/heads/ada/main-work',
+  projectId: 'github:acme/api',
+  hostId: 'local'
+}
+const CREATED = {
+  id: 'w-new',
+  kind: 'worktree',
+  name: 'sc-123-fix-token-refresh',
+  path: '/w/new',
+  branch: 'refs/heads/ada/sc-123-fix-token-refresh',
+  projectId: 'github:acme/api',
+  hostId: 'local'
+}
 
-async function setup(options: { secrets?: Record<string, string>; storage?: Record<string, never>; settings?: Record<string, string | boolean>; results?: Record<string, unknown>; shortcut?: Parameters<typeof fakeShortcut>[0] } = {}) {
+async function setup(
+  options: {
+    secrets?: Record<string, string>
+    storage?: Record<string, never>
+    settings?: Record<string, string | boolean>
+    results?: Record<string, unknown>
+    shortcut?: Parameters<typeof fakeShortcut>[0]
+  } = {}
+) {
   const shortcut = fakeShortcut(options.shortcut)
   main.setFetch(shortcut.fetchImpl)
   const orcaCalls: string[][] = []
@@ -206,7 +230,10 @@ test('a rate-limited member lookup keeps the token and retries later', async () 
 test('lists active members for the owner and requester pickers', async () => {
   const { worker } = await setup()
   const { members } = await worker.request('shortcut.members')
-  assert.deepEqual(members.map((m) => m.id), ['u-me', 'u-2'])
+  assert.deepEqual(
+    members.map((m) => m.id),
+    ['u-me', 'u-2']
+  )
   await worker.deactivate()
 })
 
@@ -216,11 +243,7 @@ test('adds and removes single owners atomically and sets the requester', async (
   await worker.request('shortcut.editStory', { id: 123, removeOwner: 'u-2' })
   await worker.request('shortcut.editStory', { id: 123, requesterId: 'u-2' })
   const puts = shortcut.calls.filter((c) => c.method === 'PUT').map((c) => c.body)
-  assert.deepEqual(puts, [
-    { story_ids: [123], owner_ids_add: ['u-me'] },
-    { story_ids: [123], owner_ids_remove: ['u-2'] },
-    { requested_by_id: 'u-2' }
-  ])
+  assert.deepEqual(puts, [{ story_ids: [123], owner_ids_add: ['u-me'] }, { story_ids: [123], owner_ids_remove: ['u-2'] }, { requested_by_id: 'u-2' }])
   await worker.deactivate()
 })
 
@@ -249,7 +272,10 @@ test('lists in-progress epics before the others', async () => {
     return shortcut.fetchImpl(input, init)
   })
   const { epics } = await worker.request('shortcut.epics')
-  assert.deepEqual(epics.map((e) => e.id), [2, 1])
+  assert.deepEqual(
+    epics.map((e) => e.id),
+    [2, 1]
+  )
   await worker.deactivate()
 })
 
@@ -262,7 +288,7 @@ test('saves a description only if nobody changed it meanwhile', async () => {
   assert.equal(saved.story?.description, 'Tokens expire after 5 minutes.')
   await assert.rejects(
     worker.request('shortcut.editStory', { id: 123, description: { from: 'Tokens expire **early**.', to: 'Mine' } }),
-    (e: { code?: string; message?: string }) => e.code === 'edit_conflict' && Boolean(e.message?.startsWith('[shortcut:edit_conflict] '))
+    (e: any) => e.code === 'edit_conflict' && Boolean(e.message?.startsWith('[shortcut:edit_conflict] '))
   )
   assert.equal(shortcut.calls.filter((c) => c.method === 'PUT').length, 1)
   const retried = await worker.request('shortcut.editStory', {
@@ -294,7 +320,7 @@ test('a repeated comment that failed is not mistaken for the earlier one', async
   const earlier = { id: 5, author_id: ME.id, text: 'LGTM', created_at: new Date().toISOString() }
   const { worker } = await setup({ shortcut: { failComment: 502, story: { ...RAW_STORY, comments: [...RAW_STORY.comments, earlier] } } })
   await worker.request('shortcut.story', { id: 123 })
-  await assert.rejects(worker.request('shortcut.comment', { id: 123, text: 'LGTM' }), (e: { code?: string }) => e.code === 'http_error')
+  await assert.rejects(worker.request('shortcut.comment', { id: 123, text: 'LGTM' }), (e: any) => e.code === 'http_error')
   await worker.deactivate()
 })
 
@@ -319,7 +345,7 @@ test('edits a comment only if it is unchanged, and deletes comments', async () =
   assert.equal(edited.story?.comments[0]?.text, 'Seen in prod twice.')
   await assert.rejects(
     worker.request('shortcut.editComment', { id: 123, commentId: 1, from: 'Seen in prod.', to: 'Mine' }),
-    (e: { code?: string }) => e.code === 'comment_conflict'
+    (e: any) => e.code === 'comment_conflict'
   )
   await worker.request('shortcut.editComment', { id: 123, commentId: 1, from: 'Seen in prod.', to: 'Seen in prod twice.' })
   const deleted = await worker.request('shortcut.deleteComment', { id: 123, commentId: 1 })
@@ -343,7 +369,10 @@ test('opening a story reuses a fetch from the last moments, refreshing never doe
 test('suggests the project of the current workspace', async () => {
   const { worker } = await setup()
   const answer = await worker.request('shortcut.orcaProjects', { branch: 'ada/main-work' })
-  assert.deepEqual(answer.projects.map((p) => p.name), ['api', 'web'])
+  assert.deepEqual(
+    answer.projects.map((p) => p.name),
+    ['api', 'web']
+  )
   assert.equal(answer.currentProjectId, 'github:acme/api')
   await worker.deactivate()
 })
@@ -354,9 +383,15 @@ test('a state change uses the story Shortcut returns instead of fetching it agai
   const before = shortcut.calls.length
   const { story } = await worker.request('shortcut.setState', { id: 123, stateId: 502 })
   assert.equal(story?.stateName, 'In Progress')
-  assert.deepEqual(shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`), ['PUT /stories/123'])
+  assert.deepEqual(
+    shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`),
+    ['PUT /stories/123']
+  )
   assert.equal((await worker.request('shortcut.story', { id: 123 })).stateName, 'In Progress')
-  assert.deepEqual(shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`), ['PUT /stories/123'])
+  assert.deepEqual(
+    shortcut.calls.slice(before).map((c) => `${c.method} ${c.path}`),
+    ['PUT /stories/123']
+  )
   assert.ok(worker.posts.some((p) => p.event === 'shortcut.storyChanged'))
   await worker.deactivate()
 })
@@ -456,7 +491,7 @@ test('a second start of the same story is refused while the first runs', async (
   await waitFor(() => reads === 2)
   await assert.rejects(
     worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false }),
-    (e: { code?: string }) => e.code === 'start_in_progress'
+    (e: any) => e.code === 'start_in_progress'
   )
   release()
   await waitFor(() => worker.posts.some((p) => p.event === 'shortcut.workspaceStarted'))
@@ -468,7 +503,7 @@ test('a project Orca no longer lists is refused before anything starts', async (
   const { worker, host } = await setup()
   await assert.rejects(
     worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/gone', agent: null, activate: false }),
-    (e: { code?: string }) => e.code === 'unknown_project'
+    (e: any) => e.code === 'unknown_project'
   )
   assert.equal(host.callsOf('workspace.create').length, 0)
   await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false })
@@ -505,7 +540,11 @@ test('an agent that fails after its workspace exists still reports the workspace
   })
   await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: 'claude', activate: false })
   await waitFor(() => worker.posts.some((p) => p.event === 'shortcut.workspaceStarted'))
-  const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { branch: string | null; warning: string | null; movedTo: string | null }
+  const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as {
+    branch: string | null
+    warning: string | null
+    movedTo: string | null
+  }
   assert.equal(started.branch, 'ada/sc-123-fix-token-refresh')
   assert.equal(started.warning, 'The workspace was created, but its agent did not start: claude is not installed')
   assert.equal(started.movedTo, 'In Progress')
@@ -566,7 +605,10 @@ test("the status bar keeps a linked story's state while it refreshes after a wri
   const before = host.callsOf('statusBar.update').length
   await worker.request('shortcut.setState', { id: 123, stateId: 502 })
   await new Promise((resolve) => setTimeout(resolve, 20))
-  const texts = host.callsOf('statusBar.update').slice(before).map((call) => (call as { text?: string }).text)
+  const texts = host
+    .callsOf('statusBar.update')
+    .slice(before)
+    .map((call) => (call as { text?: string }).text)
   assert.ok(texts.length > 0 && !texts.includes('sc-123'), JSON.stringify(texts))
   await worker.deactivate()
 })
@@ -665,7 +707,7 @@ test("opens a link in a tab of Orca's built-in browser", async () => {
   })
   assert.deepEqual(await worker.request('shortcut.openInOrca', { url: 'https://app.shortcut.com/acme/story/1' }), { opened: true })
   assert.deepEqual(calls, [['tab', 'create', '--url', 'https://app.shortcut.com/acme/story/1', '--worktree', 'active']])
-  await assert.rejects(worker.request('shortcut.openInOrca', { url: 'javascript:alert(1)' }), (e: { code?: string }) => e.code === 'invalid_url')
+  await assert.rejects(worker.request('shortcut.openInOrca', { url: 'javascript:alert(1)' }), (e: any) => e.code === 'invalid_url')
   assert.equal(calls.length, 1)
   await worker.deactivate()
 })
@@ -686,7 +728,12 @@ function workspaceListing() {
 
 const ORCA_WORKTREES = {
   worktrees: [
-    { path: '/w/url', branch: 'refs/heads/ada/whatever', projectId: 'github:acme/api', linkedItems: [{ provider: 'github', type: 'pr', number: 42, url: 'https://github.com/Acme/API/pull/42' }] },
+    {
+      path: '/w/url',
+      branch: 'refs/heads/ada/whatever',
+      projectId: 'github:acme/api',
+      linkedItems: [{ provider: 'github', type: 'pr', number: 42, url: 'https://github.com/Acme/API/pull/42' }]
+    },
     { path: '/w/num', branch: 'refs/heads/ada/other', projectId: 'github:acme/api', linkedPR: 43, linkedItems: [] },
     { path: '/w/head', branch: 'refs/heads/feature/app-studio-b2', projectId: 'github:acme/api' },
     { path: '/w/scb', branch: 'refs/heads/spike/tokens', projectId: 'github:acme/api' },
@@ -736,10 +783,16 @@ test('without Shortcut code links or the orca CLI, only manual and branch-name l
   })
   await worker.request('shortcut.link', { branch: 'ada/manual', storyId: 123 })
   const none = await worker.request('shortcut.storyWorkspaces', { storyId: 123, code: { pullRequests: [], branches: [] } })
-  assert.deepEqual(none.workspaces.map((w) => w.id), ['w-manual'])
+  assert.deepEqual(
+    none.workspaces.map((w) => w.id),
+    ['w-manual']
+  )
   assert.ok(cliCalls >= 1)
   const cliDown = await worker.request('shortcut.storyWorkspaces', { storyId: 123, code: CODE })
-  assert.deepEqual(cliDown.workspaces.map((w) => w.id), ['w-manual'])
+  assert.deepEqual(
+    cliDown.workspaces.map((w) => w.id),
+    ['w-manual']
+  )
   assert.equal(cliDown.errorCode, undefined)
   await worker.deactivate()
 })
@@ -786,7 +839,11 @@ async function resolveWith(ids: number[], worktrees: unknown, branch: string, li
 }
 
 test("an older pull request's title is ignored in favour of the workspace's current one", async () => {
-  const story = await resolveWith([123, 124], worktreeWith('bug/sc-123/fix', 28297, [{ number: 27646, title: 'Old [sc-124]' }, { number: 28297 }]), 'bug/sc-123/fix')
+  const story = await resolveWith(
+    [123, 124],
+    worktreeWith('bug/sc-123/fix', 28297, [{ number: 27646, title: 'Old [sc-124]' }, { number: 28297 }]),
+    'bug/sc-123/fix'
+  )
   assert.deepEqual(story, { storyId: 123, source: 'branch' })
 })
 
@@ -858,7 +915,12 @@ test('the status bar command opens the panel on the workspace story', async () =
     calls.push(args)
     if (args[0] === 'worktree') return { worktrees: [] }
     if (args[0] === 'plugin' && args[1] === 'list') {
-      return { plugins: [{ pluginKey: 'acme.other', status: 'running' }, { pluginKey: 'cartodb.shortcut-for-orca', status: 'running' }] }
+      return {
+        plugins: [
+          { pluginKey: 'acme.other', status: 'running' },
+          { pluginKey: 'cartodb.shortcut-for-orca', status: 'running' }
+        ]
+      }
     }
     if (args[0] === 'plugin' && args[1] === 'open') return { opened: true }
     throw new Error(`unexpected ${args.join(' ')}`)
@@ -896,7 +958,13 @@ test('story view matching respects the repo and includes workspaces whose curren
         worktrees: [
           { path: '/api/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/api' },
           { path: '/web/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/web' },
-          { path: '/api/titled', branch: 'refs/heads/feature/other', projectId: 'github:acme/api', linkedPR: 9, linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Refactor [sc-123]' }] }
+          {
+            path: '/api/titled',
+            branch: 'refs/heads/feature/other',
+            projectId: 'github:acme/api',
+            linkedPR: 9,
+            linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Refactor [sc-123]' }]
+          }
         ]
       }
     }
@@ -906,7 +974,13 @@ test('story view matching respects the repo and includes workspaces whose curren
     storyId: 123,
     code: { pullRequests: [{ url: 'https://github.com/acme/api/pull/8', number: 8, branch: 'fix/login' }], branches: [] }
   })
-  assert.deepEqual(workspaces.map((w) => [w.id, w.pullRequest ?? null]), [['api-fix', 8], ['titled', 9]])
+  assert.deepEqual(
+    workspaces.map((w) => [w.id, w.pullRequest ?? null]),
+    [
+      ['api-fix', 8],
+      ['titled', 9]
+    ]
+  )
   const unknownRepo = await worker.request('shortcut.storyWorkspaces', {
     storyId: 123,
     code: {
@@ -914,7 +988,10 @@ test('story view matching respects the repo and includes workspaces whose curren
       branches: [{ name: 'fix/login', url: 'https://git.example.com/acme/api/tree/fix/login' }]
     }
   })
-  assert.deepEqual(unknownRepo.workspaces.map((w) => w.id), ['titled'])
+  assert.deepEqual(
+    unknownRepo.workspaces.map((w) => w.id),
+    ['titled']
+  )
   await worker.deactivate()
 })
 
@@ -966,7 +1043,12 @@ test('a stacked pull request still finds the workspace it comes from', async () 
     ],
     truncated: false
   })
-  const based = (path: string, branch: string, base: string) => ({ path, branch: `refs/heads/${branch}`, projectId: 'github:acme/api', baseRef: `refs/remotes/origin/${base}` })
+  const based = (path: string, branch: string, base: string) => ({
+    path,
+    branch: `refs/heads/${branch}`,
+    projectId: 'github:acme/api',
+    baseRef: `refs/remotes/origin/${base}`
+  })
   main.setOrcaRunner(async (args) => {
     if (args[1] === 'list') {
       return {
@@ -991,7 +1073,10 @@ test('a stacked pull request still finds the workspace it comes from', async () 
       branches: []
     }
   })
-  assert.deepEqual(workspaces.map((w) => [w.id, w.pullRequest]), [['a', 60]])
+  assert.deepEqual(
+    workspaces.map((w) => [w.id, w.pullRequest]),
+    [['a', 60]]
+  )
   await worker.deactivate()
 })
 
@@ -1003,13 +1088,26 @@ test('an unlinked pull request match stays unlinked until the workspace is linke
   })
   main.setOrcaRunner(async (args) => {
     if (args[1] === 'list') {
-      return { worktrees: [{ path: '/api/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/api', linkedPR: 8, linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }] }] }
+      return {
+        worktrees: [
+          {
+            path: '/api/fix',
+            branch: 'refs/heads/fix/login',
+            projectId: 'github:acme/api',
+            linkedPR: 8,
+            linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }]
+          }
+        ]
+      }
     }
     throw new Error(`unexpected ${args.join(' ')}`)
   })
   const code = { pullRequests: [{ url: 'https://github.com/acme/api/pull/8', number: 8, branch: 'fix/login' }], branches: [] }
   const before = await worker.request('shortcut.storyWorkspaces', { storyId: 123, code })
-  assert.deepEqual(before.workspaces.map((w) => w.id), ['api-fix'])
+  assert.deepEqual(
+    before.workspaces.map((w) => w.id),
+    ['api-fix']
+  )
   assert.equal((await worker.request('shortcut.workspaceStory', { branch: 'fix/login' })).story?.storyId, 123)
 
   await worker.request('shortcut.ignoreMatch', { branch: 'fix/login', storyId: 123 })
@@ -1018,7 +1116,10 @@ test('an unlinked pull request match stays unlinked until the workspace is linke
 
   await worker.request('shortcut.link', { branch: 'fix/login', storyId: 123 })
   await worker.request('shortcut.unlink', { branch: 'fix/login' })
-  assert.deepEqual((await worker.request('shortcut.storyWorkspaces', { storyId: 123, code })).workspaces.map((w) => w.id), ['api-fix'])
+  assert.deepEqual(
+    (await worker.request('shortcut.storyWorkspaces', { storyId: 123, code })).workspaces.map((w) => w.id),
+    ['api-fix']
+  )
   await worker.deactivate()
 })
 
@@ -1071,8 +1172,20 @@ test('the focused workspace id picks the project and pull request when two works
   const { worker } = await setup({ results: { 'workspace.list': { workspaces: twins, truncated: false } } })
   main.setOrcaRunner(async () => ({
     worktrees: [
-      { path: '/api/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/api', linkedPR: 8, linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }] },
-      { path: '/web/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/web', linkedPR: 9, linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Fix login' }] }
+      {
+        path: '/api/fix',
+        branch: 'refs/heads/fix/login',
+        projectId: 'github:acme/api',
+        linkedPR: 8,
+        linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }]
+      },
+      {
+        path: '/web/fix',
+        branch: 'refs/heads/fix/login',
+        projectId: 'github:acme/web',
+        linkedPR: 9,
+        linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Fix login' }]
+      }
     ]
   }))
   await worker.emit('workspace.changed', { context: { workspaceId: 'web-fix', branch: 'refs/heads/fix/login', displayName: 'fix', terminals: [] } })
@@ -1092,8 +1205,20 @@ test('a quick switch between workspaces on one branch never uses the previous wo
   const { worker } = await setup({ results: { 'workspace.list': { workspaces: twins, truncated: false } } })
   main.setOrcaRunner(async () => ({
     worktrees: [
-      { path: '/api/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/api', linkedPR: 8, linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }] },
-      { path: '/web/fix', branch: 'refs/heads/fix/login', projectId: 'github:acme/web', linkedPR: 9, linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Fix login' }] }
+      {
+        path: '/api/fix',
+        branch: 'refs/heads/fix/login',
+        projectId: 'github:acme/api',
+        linkedPR: 8,
+        linkedItems: [{ provider: 'github', type: 'pr', number: 8, title: 'Fix login [sc-123]' }]
+      },
+      {
+        path: '/web/fix',
+        branch: 'refs/heads/fix/login',
+        projectId: 'github:acme/web',
+        linkedPR: 9,
+        linkedItems: [{ provider: 'github', type: 'pr', number: 9, title: 'Fix login' }]
+      }
     ]
   }))
   await worker.emit('workspace.changed', { context: { workspaceId: 'api-fix', branch: 'refs/heads/fix/login', displayName: 'api', terminals: [] } })
@@ -1103,7 +1228,13 @@ test('a quick switch between workspaces on one branch never uses the previous wo
 })
 
 test('a failure reading the move setting after the workspace exists is a warning, not a failed start', async () => {
-  const { worker } = await setup({ results: { 'settings.get': () => { throw hostError('unavailable', 'settings store busy') } } })
+  const { worker } = await setup({
+    results: {
+      'settings.get': () => {
+        throw hostError('unavailable', 'settings store busy')
+      }
+    }
+  })
   await worker.request('shortcut.startWorkspace', { storyId: 123, orcaProjectId: 'github:acme/api', agent: null, activate: false })
   await waitFor(() => worker.posts.some((p) => p.event.startsWith('shortcut.workspace')))
   const started = worker.posts.find((p) => p.event === 'shortcut.workspaceStarted')?.payload as { warning: string | null } | undefined
@@ -1134,4 +1265,3 @@ test('a start reports the link with its started event and hands the moved story 
   assert.equal(shortcut.calls.filter((c) => c.method === 'GET' && c.path === '/stories/123').length, gets)
   await worker.deactivate()
 })
-

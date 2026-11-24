@@ -19,5 +19,5 @@ test('copies through the first clipboard command that works', async () => {
 })
 
 test('reports when no clipboard command exists', async () => {
-  await assert.rejects(copyToClipboard('x', [{ command: '/nonexistent/pbcopy', args: [] }]), (e: { code?: string }) => e.code === 'clipboard_unavailable')
+  await assert.rejects(copyToClipboard('x', [{ command: '/nonexistent/pbcopy', args: [] }]), (e: any) => e.code === 'clipboard_unavailable')
 })
