@@ -1,6 +1,7 @@
 {
   "name": "orca-shortcut",
   "private": true,
+  "version": "0.1.0",
   "description": "Development tooling for the Shortcut for Orca plugin; the plugin itself has no dependencies.",
   "license": "MIT",
   "engines": {

@@ -74,3 +74,13 @@ jobs:
         run: orca-ide plugin test .
       - name: Render panel scenarios
         run: orca-ide plugin check .
+      - name: Versions agree
+        run: |
+          plugin=$(jq -r '.version' orca-plugin.json)
+          package=$(jq -r '.version' package.json)
+          if [ "$plugin" != "$package" ]; then
+            echo "::error::orca-plugin.json is $plugin but package.json is $package"
+            exit 1
+          fi
+      - name: Catalog release entry
+        run: orca-ide plugin release-entry .
