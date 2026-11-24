@@ -14,10 +14,8 @@ import {
   type WorktreePullRequests
 } from './orca-cli'
 import {
-  defaultViews,
   OPEN_REQUEST_KEY,
   readErrorCode,
-  VIEWS_KEY,
   tagErrorCode,
   type ConnectionStatus,
   type LinkedWorkspace,
@@ -40,6 +38,7 @@ const STATUS_REFRESH_MS = 5 * 60_000
 const WORKTREE_CACHE_MS = 15_000
 const PROJECT_CACHE_MS = 30_000
 const LISTED_CACHE_MS = 1_000
+const TITLE_STORIES_MAX = 5
 const STORY_CACHE_MS = 60_000
 const MAX_RELOADED_STORIES = 300
 const JUST_FETCHED_MS = 2_000
@@ -269,7 +268,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     )
     const titleIds = storyIdsFromText(pr?.title).filter((id) => !isIgnored(ignored, key, id))
-    const candidates = titleIds.filter((id) => id !== branchId)
+    const candidates = titleIds.filter((id) => id !== branchId).slice(0, TITLE_STORIES_MAX)
     const [branchStatus, ...titleStatuses] = await Promise.all([branchCheck, ...candidates.map((id) => storyStatus(id))])
     const prIds = candidates.filter((_, i) => titleStatuses[i] === 'exists')
     const viaPr = pr?.number !== null && pr?.number !== undefined ? { pullRequest: pr.number } : {}
@@ -392,21 +391,11 @@ export default function activate(orca: OrcaWorkerApi): void {
     }
   }
 
-  async function migrateListQuery(): Promise<void> {
-    const legacy = await stringSetting(orca, 'mineQuery')
-    if (!legacy || legacy === 'owner:{me} !is:done !is:archived' || (await orca.storage.get(VIEWS_KEY)) != null) return
-    await orca.storage.set(
-      VIEWS_KEY,
-      defaultViews(null).map((v) => ({ ...v, query: legacy }))
-    )
-  }
-
   deactivate()
   refreshTimer = setInterval(() => {
     if (currentBranch) void updateStatusBar()
   }, STATUS_REFRESH_MS)
   refreshTimer.unref?.()
-  void migrateListQuery().catch((error) => logError('move the list query setting into a view', error))
   void hasToken()
     .then((has) => (has ? client().then((c) => c.warm()) : undefined))
     .catch(() => undefined)
@@ -428,6 +417,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('shortcut.connect', async ({ token }) => {
     const trimmed = token.trim()
     if (!trimmed) throw new ShortcutError('invalid_token', 'Empty token')
+    if (!/^[\x21-\x7e]+$/.test(trimmed))
+      throw new ShortcutError('invalid_token', 'The token has spaces, line breaks or other characters Shortcut tokens never have')
     await new ShortcutClient(trimmed, fetchImpl).currentMember()
     try {
       await orca.secrets.set(TOKEN, trimmed)
@@ -702,6 +693,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { copied: true as const }
   })
 
+  handle('shortcut.canOpenInOrca', () => ({ supported: process.platform !== 'win32' }))
+
   handle('shortcut.openInOrca', async ({ url }) => {
     await openBrowserTab(orcaRun, url)
     return { opened: true as const }
@@ -850,7 +843,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       await orca.storage.set(OPEN_REQUEST_KEY, linked.storyId)
       return undefined
     } catch (error) {
-      logError('open panel', error)
+      logUnlessUnsupported('open panel', error)
     }
     const story = await stories.get(linked.storyId)
     const also = linked.otherStoryIds?.length ? `\nAlso: ${storyRefs(linked.otherStoryIds)}` : ''

@@ -4,7 +4,10 @@
   "name": "Shortcut for Orca",
   "version": "0.1.0",
   "description": "Your Shortcut stories in Orca's sidebar: start workspaces from stories, link them, and update state and comments.",
-  "author": { "name": "CARTO", "url": "https://carto.com" },
+  "author": {
+    "name": "CARTO",
+    "url": "https://carto.com"
+  },
   "repository": "https://github.com/CartoDB/orca-shortcut",
   "license": "MIT",
   "icon": "assets/icon.png",
@@ -102,8 +105,14 @@
         "description": "Where Shortcut stories, epics, pull requests and branches open from the panel. Orca's built-in browser keeps its own sign-ins, so you may need to log in to Shortcut and GitHub there once.",
         "type": "string",
         "default": "browser",
-        "enum": ["browser", "orca"],
-        "enumLabels": ["Your default browser", "Orca's built-in browser"]
+        "enum": [
+          "browser",
+          "orca"
+        ],
+        "enumLabels": [
+          "Your default browser",
+          "Orca's built-in browser"
+        ]
       }
     ]
   },

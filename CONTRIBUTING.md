@@ -27,9 +27,9 @@ The plugin has no runtime dependencies; `package.json` only holds these tools.
 - `src/worker.ts` handles the panel's requests and talks to Orca's host API.
 - `src/shortcut.ts` is the Shortcut API client.
 - `src/panel.tsx` is the sidebar panel.
-- `src/orca-cli.ts` wraps the `orca` CLI for the three things the host API can't do yet.
+- `src/orca-cli.ts` wraps the `orca` CLI for the three things the host API doesn't offer.
 
-Screenshots come from the made-up stories in `src/panel.check.ts`, never from a real Shortcut workspace:
+The panels in the screenshots come from the made-up stories in `src/panel.check.ts`, never from a real Shortcut workspace; the framing and captions around them are added afterwards:
 
 ```sh
 orca plugin shot . --scenario shot-story --theme dark --width 420 --height 1200
@@ -47,8 +47,8 @@ orca plugin shot . --scenario shot-story --theme dark --width 420 --height 1200
 
 Releases come from the commit titles on `main`, through [release-please](https://github.com/googleapis/release-please):
 
-1. Every merge to `main` updates one open **release PR** that bumps `version` in `orca-plugin.json` and `package.json` and adds the changes to `CHANGELOG.md`. `fix` makes a patch release and `feat` a minor one; before 1.0.0 a breaking change (`feat!:` or a `BREAKING CHANGE:` footer) is a minor release too. Other types are listed but don't release on their own.
+1. Every merge to `main` updates one open **release PR** that bumps `version` in `orca-plugin.json` and `package.json` and adds the changes to `CHANGELOG.md`. `fix` makes a patch release and `feat` a minor one; before 1.0.0 a breaking change (`feat!:` or a `BREAKING CHANGE:` footer) is a minor release too. `perf`, `revert` and `docs` make a patch release; other types stay out of the changelog and don't release on their own.
 2. Merging the release PR tags `vX.Y.Z` and publishes a GitHub release with those notes.
 3. Orca's community catalog lists the new tag within about an hour, and Orca installs it for users 12 hours after it's listed, unless the release adds a capability, command, panel or event, which each user approves first.
 
-CI checks that the manifest and `package.json` agree on the version and that `orca plugin release-entry .` accepts the release. Release tags can't be moved or deleted.
+The release PR is opened by GitHub Actions, so CI doesn't run on it; it runs on `main` once the PR merges, checking that the manifest and `package.json` agree on the version and that `orca plugin release-entry .` accepts the release. Release tags can't be moved or deleted.

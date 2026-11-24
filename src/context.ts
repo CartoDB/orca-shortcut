@@ -46,7 +46,7 @@ export function workspaceNameFor(story: Pick<StoryDetail, 'id' | 'name'>): strin
 
 export function fillTemplate(template: string, story: Pick<StoryDetail, 'id' | 'url'>): string {
   const vars: Record<string, string> = { id: String(story.id), url: story.url }
-  return template.replace(/\{(\w+)\}/g, (match, key: string) => (key in vars ? vars[key] : match))
+  return template.replace(/\{(\w+)\}/g, (match, key: string) => (Object.hasOwn(vars, key) ? vars[key] : match))
 }
 
 export function buildLaunchPrompt(story: Pick<StoryDetail, 'id' | 'url'>, template?: string | null): string {

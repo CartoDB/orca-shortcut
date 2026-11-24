@@ -20,7 +20,7 @@ function connectedHost(
   asked: { name: string; input: unknown }[] = [],
   options: {
     story?: typeof STORY
-    workspaces?: { id: string; displayName: string; branch: string; source: 'link' | 'branch'; agent?: 'working' | 'permission' | 'done' }[]
+    workspaces?: { id: string; displayName: string; branch: string; source: 'link' | 'branch' }[]
     storage?: NonNullable<Parameters<typeof mockHost>[0]>['storage']
     writesWithoutStory?: boolean
     failEdit?: string
@@ -125,6 +125,21 @@ function connectedHost(
     }
   })
 }
+
+test('a failed first connection check shows why instead of spinning silently', async () => {
+  const host = testHost({
+    requests: {
+      'shortcut.status': () => {
+        throw Object.assign(new Error('worker unavailable'), { code: 'shortcut_timeout' })
+      }
+    }
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  assert.ok(view.find({ type: 'Callout' }), view.summary().join('; '))
+  assert.ok(view.find({ type: 'Spinner' }))
+  await view.unmount()
+})
 
 test('asks for a token when not connected and connects', async () => {
   let connected = false
@@ -1436,10 +1451,11 @@ test('long task lists show five tasks until expanded', async () => {
   await view.unmount()
 })
 
-function linkHost(openLinksIn: 'browser' | 'orca', asked: { name: string; input: unknown }[]) {
+function linkHost(openLinksIn: 'browser' | 'orca', asked: { name: string; input: unknown }[], orcaBrowser = true) {
   return testHost({
     settings: { openLinksIn },
     requests: {
+      'shortcut.canOpenInOrca': () => ({ supported: orcaBrowser }),
       'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
       'shortcut.story': () => STORY,
       'shortcut.storyWorkspaces': () => ({ workspaces: [] }),
@@ -1477,18 +1493,30 @@ test("opens links in Orca's built-in browser when set to", async () => {
   await view.unmount()
 })
 
+test("where Orca's browser can't be reached, links open in the default browser instead", async () => {
+  const asked: { name: string; input: unknown }[] = []
+  const host = linkHost('orca', asked, false)
+  host.respond('shell.openExternal', { opened: true })
+  const view = await mount(panel, { host })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  await view.press({ type: 'Button', text: /^sc-123/ })
+  assert.deepEqual(asked, [])
+  assert.deepEqual(host.callsOf('shell.openExternal'), [{ url: 'https://app.shortcut.com/acme/story/123' }])
+  await view.unmount()
+})
+
 test('a workspace found through a pull request says so and can be unlinked', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, {
     host: connectedHost(asked, {
-      workspaces: [{ id: 'w1', displayName: 'app studio b2', branch: 'feature/app-studio-b2', source: 'pr', pullRequest: 28680 } as never]
+      workspaces: [{ id: 'w1', displayName: 'sso part 2', branch: 'feature/sso-part-2', source: 'pr', pullRequest: 4210 } as never]
     })
   })
   await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
-  assert.ok(view.find({ text: 'feature/app-studio-b2 · linked by PR #28680' }))
+  assert.ok(view.find({ text: 'feature/sso-part-2 · linked by PR #4210' }))
   assert.ok(view.find({ text: 'Switch to it' }))
-  await view.press({ label: 'Unlink app studio b2' })
-  assert.deepEqual(asked.find((a) => a.name === 'ignore')?.input, { branch: 'feature/app-studio-b2', displayName: 'app studio b2', storyId: 123 })
+  await view.press({ label: 'Unlink sso part 2' })
+  assert.deepEqual(asked.find((a) => a.name === 'ignore')?.input, { branch: 'feature/sso-part-2', displayName: 'sso part 2', storyId: 123 })
   await view.unmount()
 })
 
@@ -1574,6 +1602,8 @@ test('opening a story from the status bar keeps an unsent comment and says so', 
   await view.settled()
   assert.ok(view.find({ text: /Save or cancel your edit on sc-123, then open sc-999 again\./ }), view.summary().join('; '))
   assert.equal(view.valueOf({ label: 'Add a comment' }), 'draft for 123')
+  assert.equal((view.find({ text: '‹ Back' }) as { props: { disabled?: boolean } }).props.disabled, true)
+  await view.type({ label: 'Add a comment' }, '', { replace: true })
   await view.press({ text: '‹ Back' })
   await storage.set('shortcut.openRequest', 999)
   await view.settled()
@@ -1618,21 +1648,6 @@ test("a failed workspace refresh keeps the story's workspaces instead of offerin
   await view.unmount()
 })
 
-test('a start-form choice not to move stories carries over to the setting', async () => {
-  const host = connectedHost()
-  const view = await mount(panel, { host, persisted: { plugin: { 'shortcut.moveOnStart': false } } })
-  await view.settled()
-  assert.equal(host.data().settings.moveOnStart, false)
-  assert.equal(view.persisted.plugin['shortcut.moveOnStart'], null)
-  await view.unmount()
-  const kept = connectedHost()
-  const again = await mount(panel, { host: kept, persisted: { plugin: { 'shortcut.moveOnStart': true } } })
-  await again.settled()
-  assert.equal(kept.data().settings.moveOnStart, undefined)
-  assert.equal(again.persisted.plugin['shortcut.moveOnStart'], null)
-  await again.unmount()
-})
-
 test('a story the worker already holds is reloaded from its cache, not refetched', async () => {
   const asked: { name: string; input: unknown }[] = []
   const view = await mount(panel, { host: connectedHost(asked) })
@@ -1640,6 +1655,36 @@ test('a story the worker already holds is reloaded from its cache, not refetched
   await view.post('shortcut.storyChanged', { id: 123, cached: true })
   assert.deepEqual(asked.filter((a) => a.name === 'story').at(-1)?.input, { id: 123, fresh: false })
   await view.post('shortcut.storyChanged', { id: 123 })
+  assert.deepEqual(asked.filter((a) => a.name === 'story').at(-1)?.input, { id: 123, fresh: true })
+  await view.unmount()
+})
+
+test('a change to the open story that arrives mid-action reloads it once the action ends', async () => {
+  const asked: { name: string; input: unknown }[] = []
+  let view: Awaited<ReturnType<typeof mount>> | null = null
+  view = await mount(panel, {
+    host: mockHost({
+      capabilities: CAPABILITIES,
+      requests: {
+        ...DEFAULT_REQUESTS,
+        'shortcut.stories': () => ({ stories: [SUMMARY], total: 1 }),
+        'shortcut.story': (input) => {
+          asked.push({ name: 'story', input })
+          return STORY
+        },
+        'shortcut.storyWorkspaces': () => ({ workspaces: [{ id: 'w1', displayName: 'other', branch: 'ada/other', source: 'link' as const }] }),
+        'shortcut.openWorkspace': () => {
+          void view?.post('shortcut.storyChanged', { id: 123 })
+          return { opened: true }
+        }
+      }
+    })
+  })
+  await view.press({ type: 'ListItem', text: /^Fix token refresh/ })
+  const before = asked.filter((a) => a.name === 'story').length
+  await view.press({ text: 'Switch to it' })
+  await view.settled()
+  assert.equal(asked.filter((a) => a.name === 'story').length, before + 1)
   assert.deepEqual(asked.filter((a) => a.name === 'story').at(-1)?.input, { id: 123, fresh: true })
   await view.unmount()
 })

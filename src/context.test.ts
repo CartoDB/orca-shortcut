@@ -5,7 +5,7 @@ import { STORY } from './fixtures'
 test('finds the story id in branch names the way Shortcut does', () => {
   assert.equal(storyIdFromBranch('refs/heads/ada/sc-123-fix-token'), 123)
   assert.equal(storyIdFromBranch('feature/sc-42'), 42)
-  assert.equal(storyIdFromBranch('chore/sc-588371/write-the-spec'), 588371)
+  assert.equal(storyIdFromBranch('chore/sc-90017/write-the-spec'), 90017)
   assert.equal(storyIdFromBranch('SC-7_thing'), 7)
   assert.equal(storyIdFromBranch('disc-123'), null)
   assert.equal(storyIdFromBranch('feature/ch4521/legacy'), 4521)
@@ -49,4 +49,8 @@ test('the launch prompt gives the story URL and no story text', () => {
     assert.ok(prompt.endsWith(`Shortcut story sc-123: ${longUrl.url}`))
     assert.equal(prompt.split(longUrl.url).length, 2)
   }
+})
+
+test('only the documented placeholders are filled in the launch instructions', () => {
+  assert.equal(buildLaunchPrompt({ id: 7, url: 'https://x/7' }, 'Do {id} {constructor} {toString} at {url}'), 'Do 7 {constructor} {toString} at https://x/7')
 })

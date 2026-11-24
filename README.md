@@ -19,7 +19,7 @@
 - 🔎 **Browse:** your saved Shortcut searches, grouped by epic, with every story's state and type at a glance. Tweak a search in Shortcut's own syntax and keep it as a view.
 - 🚀 **Start work:** one story, one fresh `sc-<id>-<slug>` worktree, with an agent handed the story's URL. Unstarted stories move to started for you.
 - 📍 **Know your story:** the workspace you're in shows its story in the panel and status bar, matched by manual link, `sc-<id>` in the branch, or the PR title. Every workspace on a story is one click away.
-- ✏️ **Update in place:** state, owners, requester, epic, tasks, description and comments, without leaving Orca. Edits never clobber changes made in Shortcut.
+- ✏️ **Update in place:** state, owners, requester, epic, tasks, description and comments, without leaving Orca. Description and comment edits never overwrite changes made in Shortcut meanwhile.
 
 > [!NOTE]
 > Agents read the story themselves, so they need their own Shortcut access, such as the [Shortcut MCP server](https://mcp.shortcut.com/mcp). No story text goes into the launch prompt.
@@ -47,7 +47,7 @@ Or install it from **Settings → Plugins → community marketplace**. Orca list
 | Move a story to started when you start its workspace | On |
 | Instructions for a new-workspace agent (`{id}`, `{url}`; the story's URL is always included) | Built-in |
 | Open the workspace's story when you switch workspaces | On |
-| Open links in | Your default browser, or Orca's built-in browser |
+| Open links in (your default browser or Orca's built-in browser) | Your default browser |
 
 </details>
 
@@ -69,7 +69,7 @@ No build step: Orca transpiles the TypeScript.
 ```sh
 orca plugin test .                          # unit tests
 orca plugin check .                         # renders the scenarios in src/panel.check.ts
-orca plugin shot . --scenario shot-story    # redraws a screenshot from made-up stories
+orca plugin shot . --scenario shot-story    # draws the panel used in a screenshot, from made-up stories
 ```
 
 </details>

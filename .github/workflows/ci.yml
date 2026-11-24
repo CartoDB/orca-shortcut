@@ -11,7 +11,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   versions:
@@ -56,9 +56,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "v$ORCA_VERSION" --repo stablyai/orca --pattern "orca-ide_${ORCA_VERSION}_amd64.deb" --dir "$RUNNER_TEMP"
+          deb="orca-ide_${ORCA_VERSION}_amd64.deb"
+          digest=$(gh release view "v$ORCA_VERSION" --repo stablyai/orca --json assets --jq ".assets[] | select(.name == \"$deb\") | .digest")
+          gh release download "v$ORCA_VERSION" --repo stablyai/orca --pattern "$deb" --dir "$RUNNER_TEMP"
+          echo "${digest#sha256:}  $RUNNER_TEMP/$deb" | sha256sum --check --strict
           sudo apt-get update
-          sudo apt-get install -y "$RUNNER_TEMP/orca-ide_${ORCA_VERSION}_amd64.deb"
+          sudo apt-get install -y "$RUNNER_TEMP/$deb"
           orca-ide --version
       - name: Install tooling
         run: npm ci --ignore-scripts
@@ -84,3 +87,20 @@ jobs:
           fi
       - name: Catalog release entry
         run: orca-ide plugin release-entry .
+
+  ci:
+    name: CI
+    needs: [versions, check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every Orca version passed
+        env:
+          VERSIONS: ${{ needs.versions.result }}
+          CHECKS: ${{ needs.check.result }}
+        run: |
+          if [ "$VERSIONS" != success ] || [ "$CHECKS" != success ]; then
+            echo "::error::versions: $VERSIONS, checks: $CHECKS"
+            exit 1
+          fi

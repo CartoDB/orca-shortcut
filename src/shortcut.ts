@@ -162,11 +162,18 @@ function needsReplace(current: string, from: string, to: string, conflictCode: s
   return true
 }
 
+function retryAfterMs(header: string | null): number {
+  const seconds = Number(header)
+  return Number.isFinite(seconds) && seconds > 0 ? Math.min(seconds * 1000, RATE_LIMIT_WAIT_MAX_MS) : 1_000
+}
+
 function transportError(method: string, path: string, error: unknown): ShortcutError {
   if ((error as { name?: string })?.name === 'TimeoutError') {
     return new ShortcutError('shortcut_timeout', `${method} ${path}: no answer in ${REQUEST_TIMEOUT_MS / 1000} s`)
   }
-  return new ShortcutError('network', `${method} ${path}: ${error instanceof Error ? error.message : String(error)}`)
+  const cause = (error as { cause?: { code?: unknown } })?.cause?.code
+  const detail = error instanceof TypeError ? (typeof cause === 'string' ? cause : 'request failed') : error instanceof Error ? error.message : String(error)
+  return new ShortcutError('network', `${method} ${path}: ${detail}`)
 }
 
 function rejectedQuery(error: unknown): ShortcutError | null {
@@ -186,6 +193,7 @@ const HTTP_ERROR_CODES: Record<number, string> = { 401: 'unauthorized', 403: 'fo
 const CACHE_MS = 5 * 60_000
 const OPEN_EPIC_PAGES = 4
 const REQUEST_TIMEOUT_MS = 20_000
+const RATE_LIMIT_WAIT_MAX_MS = 10_000
 const EPIC_LOOKUPS_BEFORE_LIST = 3
 const EPIC_LOOKUP_CONCURRENCY = 4
 
@@ -210,7 +218,7 @@ export class ShortcutClient {
     private readonly fetchImpl: Fetch = globalThis.fetch
   ) {}
 
-  private async request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  private async request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
     let response: Response
     try {
       response = await this.fetchImpl(`${API_BASE}${path}`, {
@@ -225,6 +233,11 @@ export class ShortcutClient {
     } catch (error) {
       throw transportError(method, path, error)
     }
+    if (response.status === 429 && method === 'GET' && !retried) {
+      await response.body?.cancel().catch(() => undefined)
+      await new Promise((resolve) => setTimeout(resolve, retryAfterMs(response.headers.get('Retry-After'))))
+      return this.request<T>(method, path, body, true)
+    }
     if (!response.ok) {
       const body = (await response.text().catch(() => '')).slice(0, 4000)
       const detail = `${method} ${path}: HTTP ${response.status} ${body.slice(0, 300)}`
@@ -238,16 +251,9 @@ export class ShortcutClient {
     }
   }
 
-  private workspaceSlug: string | null = null
-
   async currentMember(): Promise<WorkspaceMember> {
-    const m = await this.request<{ id: string; mention_name: string; name: string; workspace2?: { url_slug?: string } }>('GET', '/member')
-    this.workspaceSlug = m.workspace2?.url_slug ?? this.workspaceSlug
+    const m = await this.request<{ id: string; mention_name: string; name: string }>('GET', '/member')
     return { id: m.id, mentionName: m.mention_name, name: m.name }
-  }
-
-  storyUrl(id: number): string | null {
-    return this.workspaceSlug ? `https://app.shortcut.com/${encodeURIComponent(this.workspaceSlug)}/story/${id}` : null
   }
 
   private async loadMembers(): Promise<Map<string, string>> {

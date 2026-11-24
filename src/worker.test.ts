@@ -1,6 +1,7 @@
 import { assert, hostError, mockHost, mountWorker, test } from 'orca/testing'
 import { fakeShortcut, ME, RAW_STORY } from './fixtures'
 import * as main from './worker'
+import { ShortcutError } from './shortcut'
 
 async function waitFor(check: () => boolean): Promise<void> {
   for (let i = 0; i < 100 && !check(); i++) await new Promise((resolve) => setTimeout(resolve, 5))
@@ -82,34 +83,16 @@ async function setup(
 }
 
 test('connect validates the token before storing it', async () => {
-  const { worker, host } = await setup({ secrets: {} })
+  const { worker, host, shortcut } = await setup({ secrets: {} })
   assert.deepEqual(await worker.request('shortcut.status'), { configured: false, user: null })
   await assert.rejects(worker.request('shortcut.connect', { token: 'bad' }))
   assert.equal(host.data().secrets.apiToken, undefined)
+  const before = shortcut.calls.length
+  await assert.rejects(worker.request('shortcut.connect', { token: 'good-\ntoken' }), (e: any) => e.code === 'invalid_token')
+  assert.equal(shortcut.calls.length, before)
   const status = await worker.request('shortcut.connect', { token: ' good-token ' })
   assert.deepEqual(status, { configured: true, user: { id: 'u-me', mentionName: 'ada', name: 'Ada Lovelace' } })
   assert.equal(host.data().secrets.apiToken, 'good-token')
-  await worker.deactivate()
-})
-
-test('a customised query from the old setting becomes the saved first view, even without a token', async () => {
-  const { worker, host } = await setup({ secrets: {}, settings: { mineQuery: 'owner:{me} is:started' } })
-  await waitFor(() => host.data().storage['shortcut.views'] !== undefined)
-  assert.deepEqual(host.data().storage['shortcut.views'], [{ id: 'mine', name: 'My active stories', query: 'owner:{me} is:started' }])
-  await worker.deactivate()
-})
-
-test('the old setting is not copied again once views were saved, even if all were deleted', async () => {
-  const { worker, host } = await setup({ storage: { 'shortcut.views': [] as never }, settings: { mineQuery: 'owner:{me} is:started' } })
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.deepEqual(host.data().storage['shortcut.views'], [])
-  await worker.deactivate()
-})
-
-test('the default query from the old setting saves nothing', async () => {
-  const { worker, host } = await setup({ settings: { mineQuery: 'owner:{me} !is:done !is:archived' } })
-  await new Promise((resolve) => setTimeout(resolve, 20))
-  assert.equal(host.data().storage['shortcut.views'], undefined)
   await worker.deactivate()
 })
 
@@ -706,9 +689,22 @@ test("opens a link in a tab of Orca's built-in browser", async () => {
     return {}
   })
   assert.deepEqual(await worker.request('shortcut.openInOrca', { url: 'https://app.shortcut.com/acme/story/1' }), { opened: true })
-  assert.deepEqual(calls, [['tab', 'create', '--url', 'https://app.shortcut.com/acme/story/1', '--worktree', 'active']])
+  assert.deepEqual(calls, [['tab', 'create', '--url', 'https://app.shortcut.com/acme/story/1', '--worktree', 'active', '--focus']])
   await assert.rejects(worker.request('shortcut.openInOrca', { url: 'javascript:alert(1)' }), (e: any) => e.code === 'invalid_url')
   assert.equal(calls.length, 1)
+  await worker.deactivate()
+})
+
+test('an Orca without tab focus still opens the link, behind the visible tab', async () => {
+  const { worker } = await setup()
+  const calls: string[][] = []
+  main.setOrcaRunner(async (args) => {
+    calls.push(args)
+    if (args.includes('--focus')) throw new ShortcutError('orca_cli', 'Unknown flag --focus for command: tab create (invalid_argument)')
+    return {}
+  })
+  await worker.request('shortcut.openInOrca', { url: 'https://app.shortcut.com/acme/story/1' })
+  assert.deepEqual(calls.at(-1), ['tab', 'create', '--url', 'https://app.shortcut.com/acme/story/1', '--worktree', 'active'])
   await worker.deactivate()
 })
 
@@ -717,7 +713,7 @@ function workspaceListing() {
     workspaces: [
       { id: 'w-url', kind: 'worktree', name: 'by url', path: '/w/url', branch: 'refs/heads/ada/whatever', hostId: null },
       { id: 'w-num', kind: 'worktree', name: 'by number', path: '/w/num', branch: 'ada/other', hostId: null },
-      { id: 'w-head', kind: 'worktree', name: 'by head branch', path: '/w/head', branch: 'feature/app-studio-b2', hostId: null },
+      { id: 'w-head', kind: 'worktree', name: 'by head branch', path: '/w/head', branch: 'feature/sso-part-2', hostId: null },
       { id: 'w-sc-branch', kind: 'worktree', name: 'by shortcut branch', path: '/w/scb', branch: 'spike/tokens', hostId: null },
       { id: 'w-manual', kind: 'worktree', name: 'manual', path: '/w/manual', branch: 'ada/manual', hostId: null },
       { id: 'w-none', kind: 'worktree', name: 'unrelated', path: '/w/none', branch: 'main', hostId: null }
@@ -735,7 +731,7 @@ const ORCA_WORKTREES = {
       linkedItems: [{ provider: 'github', type: 'pr', number: 42, url: 'https://github.com/Acme/API/pull/42' }]
     },
     { path: '/w/num', branch: 'refs/heads/ada/other', projectId: 'github:acme/api', linkedPR: 43, linkedItems: [] },
-    { path: '/w/head', branch: 'refs/heads/feature/app-studio-b2', projectId: 'github:acme/api' },
+    { path: '/w/head', branch: 'refs/heads/feature/sso-part-2', projectId: 'github:acme/api' },
     { path: '/w/scb', branch: 'refs/heads/spike/tokens', projectId: 'github:acme/api' },
     { path: '/w/manual', branch: 'refs/heads/ada/manual', projectId: 'github:acme/api', linkedPR: 42 },
     { path: '/w/none', branch: 'refs/heads/main', projectId: 'github:acme/api', linkedPR: 1 }
@@ -746,7 +742,7 @@ const CODE = {
   pullRequests: [
     { url: 'https://github.com/acme/api/pull/42', number: 42, branch: 'ada/whatever' },
     { url: 'https://github.com/acme/api/pull/43', number: 43, branch: 'ada/other' },
-    { url: 'https://github.com/acme/api/pull/44', number: 44, branch: 'feature/app-studio-b2' }
+    { url: 'https://github.com/acme/api/pull/44', number: 44, branch: 'feature/sso-part-2' }
   ],
   branches: [{ name: 'spike/tokens', url: 'https://github.com/acme/api/tree/spike/tokens' }]
 }
@@ -838,28 +834,46 @@ async function resolveWith(ids: number[], worktrees: unknown, branch: string, li
   return answer.story
 }
 
+test('a pull request title naming many stories checks only the first five', async () => {
+  const ids = Array.from({ length: 30 }, (_, i) => 200 + i)
+  const title = ids.map((id) => `[sc-${id}]`).join(' ')
+  const { worker } = await setup()
+  const checked: number[] = []
+  const base = storiesFetch(ids)
+  main.setFetch((async (input: string | URL | Request, init?: RequestInit) => {
+    const match = /\/stories\/(\d+)$/.exec(new URL(String(input)).pathname)
+    if (match) checked.push(Number(match[1]))
+    return base(input, init)
+  }) as typeof fetch)
+  main.setOrcaRunner(async () => worktreeWith('release-train', 4300, [{ number: 4300, title }]))
+  const answer = await worker.request('shortcut.workspaceStory', { branch: 'release-train', displayName: 'app' })
+  assert.deepEqual(new Set(checked), new Set(ids.slice(0, 5)))
+  assert.deepEqual(answer.story, { storyId: 200, source: 'pr', pullRequest: 4300, otherStoryIds: [201, 202, 203, 204] })
+  await worker.deactivate()
+})
+
 test("an older pull request's title is ignored in favour of the workspace's current one", async () => {
   const story = await resolveWith(
     [123, 124],
-    worktreeWith('bug/sc-123/fix', 28297, [{ number: 27646, title: 'Old [sc-124]' }, { number: 28297 }]),
+    worktreeWith('bug/sc-123/fix', 4102, [{ number: 4101, title: 'Old [sc-124]' }, { number: 4102 }]),
     'bug/sc-123/fix'
   )
   assert.deepEqual(story, { storyId: 123, source: 'branch' })
 })
 
 test("the branch's story leads and the current pull request's other stories are extras", async () => {
-  const story = await resolveWith([123, 124], worktreeWith('feature/sc-123/b2', 28680, [{ number: 28680, title: 'Part 2 [sc-124]' }]), 'feature/sc-123/b2')
+  const story = await resolveWith([123, 124], worktreeWith('feature/sc-123/b2', 4210, [{ number: 4210, title: 'Part 2 [sc-124]' }]), 'feature/sc-123/b2')
   assert.deepEqual(story, { storyId: 123, source: 'branch', otherStoryIds: [124] })
 })
 
 test('a branch story Shortcut no longer has gives way to the pull request', async () => {
-  const story = await resolveWith([124], worktreeWith('feature/sc-561070/b2', 28680, [{ number: 28680, title: 'Part 2 [sc-124]' }]), 'feature/sc-561070/b2')
-  assert.deepEqual(story, { storyId: 124, source: 'pr', pullRequest: 28680 })
+  const story = await resolveWith([124], worktreeWith('feature/sc-9002/b2', 4210, [{ number: 4210, title: 'Part 2 [sc-124]' }]), 'feature/sc-9002/b2')
+  assert.deepEqual(story, { storyId: 124, source: 'pr', pullRequest: 4210 })
 })
 
 test('a pull request that names the branch story is reported as the source', async () => {
-  const story = await resolveWith([123], worktreeWith('feature/sc-123/b2', 28680, [{ number: 28680, title: 'Fix [sc-123]' }]), 'feature/sc-123/b2')
-  assert.deepEqual(story, { storyId: 123, source: 'pr', pullRequest: 28680 })
+  const story = await resolveWith([123], worktreeWith('feature/sc-123/b2', 4210, [{ number: 4210, title: 'Fix [sc-123]' }]), 'feature/sc-123/b2')
+  assert.deepEqual(story, { storyId: 123, source: 'pr', pullRequest: 4210 })
 })
 
 test('a story named only in a pull request title is not trusted when Shortcut cannot confirm it', async () => {
@@ -884,11 +898,11 @@ test('a pull request naming several stories reports the others, and the status b
   const { worker, host } = await setup()
   main.setFetch(storiesFetch([123, 124]))
   main.setOrcaRunner(async (args) => {
-    if (args[1] === 'list') return worktreeWith('shared-fix', 28680, [{ number: 28680, title: 'Shared fix [sc-123] [sc-124]' }])
+    if (args[1] === 'list') return worktreeWith('shared-fix', 4210, [{ number: 4210, title: 'Shared fix [sc-123] [sc-124]' }])
     throw new Error(`unexpected ${args.join(' ')}`)
   })
   assert.deepEqual(await worker.request('shortcut.workspaceStory', { branch: 'shared-fix', displayName: 'app' }), {
-    story: { storyId: 123, source: 'pr', pullRequest: 28680, otherStoryIds: [124] }
+    story: { storyId: 123, source: 'pr', pullRequest: 4210, otherStoryIds: [124] }
   })
   await worker.emit('workspace.changed', { context: { branch: 'refs/heads/shared-fix', displayName: 'app', terminals: [] } })
   const last = host.callsOf('statusBar.update').at(-1) as { text: string; tooltip: string }

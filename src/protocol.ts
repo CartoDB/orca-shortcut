@@ -134,6 +134,7 @@ declare module 'orca' {
     }
     'shortcut.openWorkspace': { input: { workspaceId: string }; output: { opened: true } }
     'shortcut.openInOrca': { input: { url: string }; output: { opened: true } }
+    'shortcut.canOpenInOrca': { output: { supported: boolean } }
     'shortcut.copy': { input: { text: string }; output: { copied: true } }
     'shortcut.startWorkspace': {
       input: { storyId: number; orcaProjectId: string; agent: string | null; activate: boolean }

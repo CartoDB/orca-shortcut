@@ -207,7 +207,13 @@ export async function openBrowserTab(run: OrcaRunner, url: string): Promise<void
     throw new ShortcutError('invalid_url', `Not a URL: ${url}`)
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new ShortcutError('invalid_url', `Not a web URL: ${url}`)
-  await run(['tab', 'create', '--url', parsed.href, '--worktree', 'active'])
+  const args = ['tab', 'create', '--url', parsed.href, '--worktree', 'active']
+  try {
+    await run([...args, '--focus'])
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.includes('Unknown flag --focus')) throw error
+    await run(args)
+  }
 }
 
 const PLUGIN_ID = 'shortcut-for-orca'

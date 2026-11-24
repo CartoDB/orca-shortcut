@@ -181,3 +181,39 @@ test('ticks a task with the documented payload', async () => {
     [['PUT', '/stories/123/tasks/7', { complete: true }]]
   )
 })
+
+test('a request that fails before reaching Shortcut never echoes the token', async () => {
+  const fetchImpl = (async () => {
+    throw new TypeError('Headers.append: "abc-SECRET\\nx" is an invalid header value.')
+  }) as typeof fetch
+  await assert.rejects(new ShortcutClient('abc-SECRET\nx', fetchImpl).currentMember(), (e: any) => e.code === 'network' && !e.message.includes('SECRET'))
+  const offline = (async () => {
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } })
+  }) as typeof fetch
+  await assert.rejects(new ShortcutClient('t', offline).currentMember(), (e: any) => e.message.endsWith(': ENOTFOUND'))
+})
+
+test('a read Shortcut rate-limits is retried once after the wait it asks for', async () => {
+  const { fetchImpl: base } = fakeShortcut()
+  let limited = 0
+  const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (limited < 1) {
+      limited += 1
+      return new Response('slow down', { status: 429, headers: { 'Retry-After': '0.01' } })
+    }
+    return base(input, init)
+  }) as typeof fetch
+  assert.equal((await new ShortcutClient('good-token', fetchImpl).currentMember()).id, 'u-me')
+  const always = (async () => new Response('slow down', { status: 429, headers: { 'Retry-After': '0.01' } })) as typeof fetch
+  await assert.rejects(new ShortcutClient('t', always).currentMember(), (e: any) => e.code === 'rate_limited')
+})
+
+test('a write Shortcut rate-limits is not retried', async () => {
+  let calls = 0
+  const fetchImpl = (async () => {
+    calls += 1
+    return new Response('slow down', { status: 429 })
+  }) as typeof fetch
+  await assert.rejects(new ShortcutClient('t', fetchImpl).updateStory(1, { workflow_state_id: 2 }), (e: any) => e.code === 'rate_limited')
+  assert.equal(calls, 1)
+})

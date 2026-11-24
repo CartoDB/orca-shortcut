@@ -81,7 +81,7 @@ const ERROR_TEXT: Record<string, string> = {
   not_found: 'Shortcut could not find that story.',
   rate_limited: 'Shortcut rate limit reached. Try again in a minute.',
   network: 'Could not reach Shortcut.',
-  invalid_token: 'Paste an API token.',
+  invalid_token: "That isn't a Shortcut API token. Copy it again from Shortcut → Settings → API Tokens.",
   empty_comment: 'Write a comment first.',
   no_workspace: 'Open a workspace first.',
   orca_cli: 'The orca CLI failed.',
@@ -278,6 +278,13 @@ function errorText(e: unknown): string {
 }
 
 let pending = 0
+let changedWhileBusy: { id: number; fresh: boolean } | null = null
+
+function reloadChangedStory(): void {
+  const changed = changedWhileBusy
+  changedWhileBusy = null
+  if (changed && read(detail)?.id === changed.id) void reloadStory(changed.id, changed.fresh).catch(() => undefined)
+}
 
 async function run(fn: () => Promise<void>, options: { keepMessages?: boolean } = {}): Promise<void> {
   pending += 1
@@ -295,6 +302,7 @@ async function run(fn: () => Promise<void>, options: { keepMessages?: boolean } 
   } finally {
     pending -= 1
     set(busy, pending > 0)
+    if (pending === 0) reloadChangedStory()
   }
 }
 
@@ -1174,13 +1182,13 @@ export function setup(ctx: PanelContext): void {
   viewSync = { writes: Promise.resolve(), pending: 0 }
   set(searchQuery, '')
   adoptViews(read(storedViews))
-  migrateMoveOnStart()
   set(searchDraft, activeView().query)
   set(searchQuery, activeView().query)
   workspaceSeen = false
   statusError = ownedError()
   stopStatusRetry()
   pending = 0
+  changedWhileBusy = null
   userOpening = 0
   postingComment = null
   cancelPickerLoads()
@@ -1205,7 +1213,11 @@ export function setup(ctx: PanelContext): void {
       void reloadOpenWorkspaces()
     }),
     plugin.on('shortcut.storyChanged', ({ id, cached }) => {
-      if (read(busy) || read(detail)?.id !== id) return
+      if (read(detail)?.id !== id) return
+      if (read(busy)) {
+        changedWhileBusy = { id, fresh: !cached || Boolean(changedWhileBusy?.id === id && changedWhileBusy.fresh) }
+        return
+      }
       void reloadStory(id, !cached).catch(() => undefined)
     }),
     plugin.on('shortcut.linksChanged', ({ branch }) => {
@@ -1261,7 +1273,10 @@ export function setup(ctx: PanelContext): void {
   )
   void loadLinkTarget()
   void loadFollowWorkspace()
-  void request('shortcut.status').then(afterStatus, showError)
+  void request('shortcut.status').then(afterStatus, (e) => {
+    statusError.show(errorText(e))
+    retryStatus()
+  })
 }
 
 function Messages({ area }: { area?: MessageArea }) {
@@ -1814,16 +1829,6 @@ function canLinkCurrent(linked: LinkedWorkspace[]): boolean {
 }
 
 const startAnother = atom(false)
-const legacyMoveOnStart = atom<boolean | null>('shortcut.moveOnStart', null, { persist: 'plugin' })
-
-function migrateMoveOnStart(): void {
-  if (read(legacyMoveOnStart) === null) return
-  const wasOff = read(legacyMoveOnStart) === false
-  void (wasOff ? settings.set('moveOnStart', false) : Promise.resolve()).then(
-    () => set(legacyMoveOnStart, null),
-    () => undefined
-  )
-}
 
 function StartWorkspaceForm() {
   return (
@@ -1952,7 +1957,15 @@ const PR_STATUS: Record<StoryDetail['pullRequests'][number]['status'], { tone: '
 
 const linkTarget = atom<'browser' | 'orca'>('browser')
 
-const loadLinkTarget = () => loadSetting(linkTarget, 'openLinksIn', (value) => (value === 'orca' ? 'orca' : 'browser'), 'browser')
+async function loadLinkTarget(): Promise<void> {
+  await loadSetting(linkTarget, 'openLinksIn', (value) => (value === 'orca' ? 'orca' : 'browser'), 'browser')
+  if (read(linkTarget) !== 'orca') return
+  const supported = await request('shortcut.canOpenInOrca').then(
+    (answer) => answer.supported,
+    () => true
+  )
+  if (!supported) set(linkTarget, 'browser')
+}
 
 function openUrl(url: string | null | undefined): void {
   if (!url) return
@@ -2570,7 +2583,13 @@ function StoryView({ story }: { story: StoryDetail }) {
   return (
     <Stack gap="md">
       <Row justify="between" align="center">
-        <Button size="sm" variant="ghost" disabled={read(busy) && hasUnsavedEdits()} onPress={closeStory}>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={hasUnsavedEdits()}
+          tooltip={hasUnsavedEdits() ? 'Save or cancel your edit first' : undefined}
+          onPress={closeStory}
+        >
           ‹ Back
         </Button>
         {read(busy) ? (
@@ -2623,7 +2642,14 @@ function StoryBody({ story }: { story: StoryDetail }) {
 
 export default function Panel() {
   const status = read(connection)
-  if (!status) return <Spinner label="Checking Shortcut connection" />
+  if (!status) {
+    return (
+      <Stack gap="md">
+        <Spinner label="Checking Shortcut connection" />
+        <Messages />
+      </Stack>
+    )
+  }
   if (!status.configured) return <ConnectForm />
   const story = read(detail)
   if (story) return <StoryView story={story} />

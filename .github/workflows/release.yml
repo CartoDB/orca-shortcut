@@ -16,8 +16,10 @@ jobs:
     name: Release PR and tag
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    if: github.repository == 'CartoDB/orca-shortcut'
     permissions:
       contents: write
+      issues: write
       pull-requests: write
     steps:
       - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
