@@ -1,0 +1,142 @@
+{
+  "manifestVersion": 2,
+  "id": "shortcut-for-orca",
+  "name": "Shortcut for Orca",
+  "version": "0.1.0",
+  "description": "Your Shortcut stories in Orca's sidebar: start workspaces from stories, link them, and update state and comments.",
+  "author": {
+    "name": "CARTO",
+    "url": "https://carto.com"
+  },
+  "repository": "https://github.com/CartoDB/orca-shortcut",
+  "license": "MIT",
+  "icon": "assets/icon.png",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "A flag with two branching lines on a dark tile beside the title \"Shortcut for Orca\" and the tagline \"Stories in your sidebar, tied to workspaces and agents\"."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-1.png",
+      "alt": "The Shortcut panel listing made-up stories grouped by epic, with the current workspace's story at the top."
+    },
+    {
+      "path": "assets/screenshot-2.png",
+      "alt": "A made-up story with its two workspaces, tasks, pull request and description."
+    },
+    {
+      "path": "assets/screenshot-3.png",
+      "alt": "A made-up story with the start-workspace form and its Details section open, showing owners, requester, epic and labels."
+    }
+  ],
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "shortcut",
+        "title": "Shortcut",
+        "icon": "flag",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      {
+        "id": "shortcut.currentStory",
+        "title": "Shortcut: open the story of this workspace",
+        "when": "workspace"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "story",
+        "icon": "flag",
+        "text": "Shortcut",
+        "tooltip": "Open the story of this workspace",
+        "command": "shortcut.currentStory"
+      }
+    ],
+    "settings": [
+      {
+        "key": "limit",
+        "title": "Stories per list",
+        "type": "integer",
+        "default": 25,
+        "minimum": 1,
+        "maximum": 250
+      },
+      {
+        "key": "launchInstructions",
+        "title": "Instructions for a new-workspace agent",
+        "description": "What the agent launched in a new workspace is asked to do. The story's URL is added after it unless it already uses {url}; text past Orca's 4096-character prompt limit is cut first. Placeholders: {id} {url}. Leave empty for the default.",
+        "type": "string",
+        "default": "",
+        "multiline": true,
+        "maxLength": 4000,
+        "placeholder": "Work on Shortcut story sc-{id}. Read the story, its description and comments at {url}"
+      },
+      {
+        "key": "moveOnStart",
+        "title": "Move a story to started when you start its workspace",
+        "description": "Starting a workspace from a story that hasn't started moves it to its workflow's first started state, such as In Progress.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "followWorkspace",
+        "title": "Open the workspace's story when you switch workspaces",
+        "description": "When the panel shows the story list or the previous workspace's story, switching to a workspace with a linked story opens that story.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "openLinksIn",
+        "title": "Open links in",
+        "description": "Where Shortcut stories, epics, pull requests and branches open from the panel. Orca's built-in browser keeps its own sign-ins, so you may need to log in to Shortcut and GitHub there once.",
+        "type": "string",
+        "default": "browser",
+        "enum": [
+          "browser",
+          "orca"
+        ],
+        "enumLabels": [
+          "Your default browser",
+          "Orca's built-in browser"
+        ]
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "workspace:create"
+    },
+    {
+      "kind": "agent:launch"
+    }
+  ]
+}
