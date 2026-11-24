@@ -81,7 +81,6 @@ export interface WorkspaceMember {
   mentionName: string
 }
 
-
 export class ShortcutError extends Error {
   constructor(
     readonly code: string,
@@ -290,12 +289,7 @@ export class ShortcutClient {
     return map
   }
 
-  private summarize(
-    story: RawStory,
-    states: Map<number, WorkflowState>,
-    members: Map<string, string>,
-    epics: Map<number, StoryEpic>
-  ): StorySummary {
+  private summarize(story: RawStory, states: Map<number, WorkflowState>, members: Map<string, string>, epics: Map<number, StoryEpic>): StorySummary {
     const state = states.get(story.workflow_state_id)
     const epicId = typeof story.epic_id === 'number' ? story.epic_id : null
     return {
@@ -330,9 +324,7 @@ export class ShortcutClient {
       for (const e of result.data) epics.push({ id: e.id, name: e.name, url: e.app_url ?? null, started: e.started === true })
       path = result.next ? result.next.replace(/^\/api\/v3/, '') : null
     }
-    return epics
-      .sort((a, b) => Number(b.started) - Number(a.started) || byName(a.name, b.name))
-      .map(({ started, ...epic }) => epic)
+    return epics.sort((a, b) => Number(b.started) - Number(a.started) || byName(a.name, b.name)).map(({ started, ...epic }) => epic)
   }
 
   async searchStories(query: string, limit = 25, next?: string): Promise<{ stories: StorySummary[]; total: number; next: string | null }> {
@@ -366,9 +358,7 @@ export class ShortcutClient {
       description: story.description ?? '',
       labels: (story.labels ?? []).map((l) => l.name),
       ownerIds: story.owner_ids ?? [],
-      workflowStates: [...(workflow?.states ?? [])]
-        .sort(byPosition)
-        .map((s) => ({ id: s.id, name: s.name, type: s.type })),
+      workflowStates: [...(workflow?.states ?? [])].sort(byPosition).map((s) => ({ id: s.id, name: s.name, type: s.type })),
       comments: (story.comments ?? [])
         .filter((c) => !c.deleted && c.text)
         .sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))
@@ -384,9 +374,7 @@ export class ShortcutClient {
       blocked: story.blocked === true,
       requester: (story.requested_by_id && members.get(story.requested_by_id)) || null,
       requesterId: story.requested_by_id ?? null,
-      tasks: [...(story.tasks ?? [])]
-        .sort(byPosition)
-        .map((t) => ({ id: t.id, description: t.description, complete: t.complete })),
+      tasks: [...(story.tasks ?? [])].sort(byPosition).map((t) => ({ id: t.id, description: t.description, complete: t.complete })),
       pullRequests: (story.pull_requests ?? []).map((pr) => ({
         id: pr.id,
         number: pr.number,
@@ -396,9 +384,7 @@ export class ShortcutClient {
         target: pr.target_branch_name ?? '',
         branch: pr.branch_name ?? ''
       })),
-      branches: (story.branches ?? [])
-        .filter((b) => !b.deleted && (b.pull_requests ?? []).length === 0)
-        .map((b) => ({ name: b.name, url: b.url }))
+      branches: (story.branches ?? []).filter((b) => !b.deleted && (b.pull_requests ?? []).length === 0).map((b) => ({ name: b.name, url: b.url }))
     }
   }
 
@@ -417,7 +403,9 @@ export class ShortcutClient {
     }
   ): Promise<StoryDetail | null> {
     const story = await this.request<RawStory>('PUT', `/stories/${id}`, fields)
-    const complete = ['comments', 'tasks', 'pull_requests', 'branches', 'owner_ids'].every((key) => Array.isArray((story as unknown as Record<string, unknown> | undefined)?.[key]))
+    const complete = ['comments', 'tasks', 'pull_requests', 'branches', 'owner_ids'].every((key) =>
+      Array.isArray((story as unknown as Record<string, unknown> | undefined)?.[key])
+    )
     return complete ? this.toDetail(story).catch(() => null) : null
   }
 

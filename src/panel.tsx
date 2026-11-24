@@ -493,10 +493,7 @@ async function loadMoreStories(): Promise<void> {
 
 function copyViewSearch(view: SavedView): void {
   at('top', null)
-  void request('shortcut.copy', { text: view.query }).then(
-    () => say(`Copied the search of ${view.name}.`),
-    showError
-  )
+  void request('shortcut.copy', { text: view.query }).then(() => say(`Copied the search of ${view.name}.`), showError)
 }
 
 const workspaceStoryCalls = latest()
@@ -544,7 +541,9 @@ let postingComment: number | null = null
 function hasUnsavedEdits(): boolean {
   const shown = read(detail)
   if (!shown) return false
-  return postingComment === shown.id || Boolean(read(commentDraft).trim()) || read(descriptionDraft)?.storyId === shown.id || read(commentEdit)?.storyId === shown.id
+  return (
+    postingComment === shown.id || Boolean(read(commentDraft).trim()) || read(descriptionDraft)?.storyId === shown.id || read(commentEdit)?.storyId === shown.id
+  )
 }
 
 async function followSwitch(): Promise<void> {
@@ -733,25 +732,28 @@ function openStory(id: number, options: { followed?: boolean } = {}): Promise<vo
     set(previewing, id)
     set(detail, seed)
   }
-  return run(async () => {
-    let story: StoryDetail
-    try {
-      story = await request('shortcut.story', { id })
-    } catch (e) {
-      dropSeed()
-      throw e
-    } finally {
-      if (!options.followed) userOpening -= 1
-    }
-    if (!current() || (options.followed && hasUnsavedEdits())) {
-      dropSeed()
-      return
-    }
-    presentStory(story, Boolean(options.followed))
-    projectPicked = false
-    set(openStoryId, story.id)
-    if (read(projects).length === 0) void loadProjects()
-  }, { keepMessages: Boolean(options.followed) })
+  return run(
+    async () => {
+      let story: StoryDetail
+      try {
+        story = await request('shortcut.story', { id })
+      } catch (e) {
+        dropSeed()
+        throw e
+      } finally {
+        if (!options.followed) userOpening -= 1
+      }
+      if (!current() || (options.followed && hasUnsavedEdits())) {
+        dropSeed()
+        return
+      }
+      presentStory(story, Boolean(options.followed))
+      projectPicked = false
+      set(openStoryId, story.id)
+      if (read(projects).length === 0) void loadProjects()
+    },
+    { keepMessages: Boolean(options.followed) }
+  )
 }
 
 function currentBranch(): string {
@@ -875,7 +877,14 @@ async function restoreStory(id: number, options: { followed?: boolean; external?
   presentStory(story, Boolean(options.followed))
 }
 
-type StoryWrite = 'shortcut.setState' | 'shortcut.assignToMe' | 'shortcut.comment' | 'shortcut.editComment' | 'shortcut.deleteComment' | 'shortcut.setTask' | 'shortcut.editStory'
+type StoryWrite =
+  | 'shortcut.setState'
+  | 'shortcut.assignToMe'
+  | 'shortcut.comment'
+  | 'shortcut.editComment'
+  | 'shortcut.deleteComment'
+  | 'shortcut.setTask'
+  | 'shortcut.editStory'
 
 async function writeStory<K extends StoryWrite>(name: K, input: PluginRequestInput<K> & { id: number }, done: string, announce = true): Promise<void> {
   const answer = (await request(name as never, input as never)) as { story: StoryDetail | null }
@@ -961,10 +970,18 @@ function loadPickers(): void {
   }
   if (!pickersLoadedAt) pickersLoadedAt = Date.now()
   if (!read(members)) {
-    loadPicker('members', () => request('shortcut.members'), (answer: { members: WorkspaceMember[] }) => set(members, answer.members))
+    loadPicker(
+      'members',
+      () => request('shortcut.members'),
+      (answer: { members: WorkspaceMember[] }) => set(members, answer.members)
+    )
   }
   if (!read(openEpics)) {
-    loadPicker('epics', () => request('shortcut.epics'), (answer: { epics: StoryEpic[] }) => set(openEpics, answer.epics))
+    loadPicker(
+      'epics',
+      () => request('shortcut.epics'),
+      (answer: { epics: StoryEpic[] }) => set(openEpics, answer.epics)
+    )
   }
 }
 
@@ -1030,9 +1047,7 @@ function postComment(): Promise<void> {
     async (story) => {
       const text = read(commentDraft)
       const user = read(connection)?.user
-      const pending = user
-        ? { id: -Date.now(), author: user.name, authorId: user.id, createdAt: new Date().toISOString(), text: text.trim() }
-        : null
+      const pending = user ? { id: -Date.now(), author: user.name, authorId: user.id, createdAt: new Date().toISOString(), text: text.trim() } : null
       set(commentDraft, '')
       postingComment = story.id
       try {
@@ -1068,14 +1083,19 @@ function deleteComment(commentId: number): Promise<void> {
   })
 }
 
-function changeLink(name: 'shortcut.link' | 'shortcut.unlink' | 'shortcut.ignoreMatch', input: { branch: string; displayName: string; storyId?: number }, done: string): Promise<void> {
+function changeLink(
+  name: 'shortcut.link' | 'shortcut.unlink' | 'shortcut.ignoreMatch',
+  input: { branch: string; displayName: string; storyId?: number },
+  done: string
+): Promise<void> {
   at('workspace')
   return run(async () => {
     const answer = (await request(name as never, input as never)) as { story: WorkspaceStory | null }
     if (currentBranch() === shortBranch(input.branch)) setWorkspaceStory(answer.story)
     const shown = read(storyWorkspaces)
     if (name !== 'shortcut.link' && shown) {
-      const gone = (w: LinkedWorkspace) => w.branch === shortBranch(input.branch) && (name === 'shortcut.ignoreMatch' ? w.source !== 'link' : w.source === 'link')
+      const gone = (w: LinkedWorkspace) =>
+        w.branch === shortBranch(input.branch) && (name === 'shortcut.ignoreMatch' ? w.source !== 'link' : w.source === 'link')
       set(storyWorkspaces, { ...shown, workspaces: shown.workspaces.filter((w) => !gone(w)) })
     }
     say(done)
@@ -1112,15 +1132,12 @@ function startWorkspace(): Promise<void> {
   return storyAction('workspace', async (story) => {
     update(startingStories, (ids) => [...ids.filter((id) => id !== story.id), story.id])
     try {
-      await request(
-        'shortcut.startWorkspace',
-        {
-          storyId: story.id,
-          orcaProjectId: read(launchProject),
-          agent: read(launchAgent) === 'none' ? null : read(launchAgent),
-          activate: read(launchActivate)
-        }
-      )
+      await request('shortcut.startWorkspace', {
+        storyId: story.id,
+        orcaProjectId: read(launchProject),
+        agent: read(launchAgent) === 'none' ? null : read(launchAgent),
+        activate: read(launchActivate)
+      })
     } catch (e) {
       if (readErrorCode(e).code !== 'start_in_progress') finishStart(story.id)
       throw e
@@ -1130,7 +1147,11 @@ function startWorkspace(): Promise<void> {
       story.id,
       setTimeout(() => {
         finishStart(story.id)
-        fail(`Orca didn't report back on the workspace for sc-${story.id}. Check Orca's workspace list before starting it again.`, 'workspace', startOwner(story.id))
+        fail(
+          `Orca didn't report back on the workspace for sc-${story.id}. Check Orca's workspace list before starting it again.`,
+          'workspace',
+          startOwner(story.id)
+        )
       }, START_REPORT_TIMEOUT_MS)
     )
   })
@@ -1200,7 +1221,9 @@ export function setup(ctx: PanelContext): void {
       const label = started.displayName ?? started.name
       at('workspace', startOwner(started.storyId))
       if (started.warning) set(error, started.warning)
-      say(`Created workspace ${label}${started.branch ? ` on ${started.branch}` : ''}.${started.movedTo ? ` Moved sc-${started.storyId} to ${started.movedTo}.` : ''}`)
+      say(
+        `Created workspace ${label}${started.branch ? ` on ${started.branch}` : ''}.${started.movedTo ? ` Moved sc-${started.storyId} to ${started.movedTo}.` : ''}`
+      )
       if (started.movedTo) void loadStories()
     }),
     plugin.on('shortcut.workspaceFailed', (failed) => {
@@ -1275,16 +1298,10 @@ function ConnectForm() {
     <Stack gap="md">
       <Heading level={2}>Connect Shortcut</Heading>
       <Text muted size="sm">
-        Create an API token in Shortcut → Settings → API Tokens. Leave "read-only" unchecked so you can change
-        stories from Orca. Orca stores the token encrypted.
+        Create an API token in Shortcut → Settings → API Tokens. Leave "read-only" unchecked so you can change stories from Orca. Orca stores the token
+        encrypted.
       </Text>
-      <Input
-        label="API token"
-        type="password"
-        value={read(tokenDraft)}
-        onChange={(v) => set(tokenDraft, v)}
-        onSubmit={() => void connect()}
-      />
+      <Input label="API token" type="password" value={read(tokenDraft)} onChange={(v) => set(tokenDraft, v)} onSubmit={() => void connect()} />
       <Button icon="link" disabled={read(busy) || !read(tokenDraft).trim()} onPress={connect}>
         Connect
       </Button>
@@ -1344,9 +1361,7 @@ function WorkspaceCard() {
               <Button size="xs" variant="outline" onPress={() => openStory(linked.storyId)}>
                 Open
               </Button>
-              {linked.source === 'link' ? (
-                <IconButton size="xs" icon="close" label="Unlink story" tooltip="Remove this link" onPress={unlinkCurrent} />
-              ) : null}
+              {linked.source === 'link' ? <IconButton size="xs" icon="close" label="Unlink story" tooltip="Remove this link" onPress={unlinkCurrent} /> : null}
             </Box>
           </Row>
         ) : (
@@ -1374,9 +1389,7 @@ function groupStories(list: StorySummary[]): { key: string; title: string; stori
     group.stories.push(s)
     groups.set(key, group)
   }
-  return [...groups.values()].sort((a, b) =>
-    a.key === 'none' ? 1 : b.key === 'none' ? -1 : byName(a.title, b.title)
-  )
+  return [...groups.values()].sort((a, b) => (a.key === 'none' ? 1 : b.key === 'none' ? -1 : byName(a.title, b.title)))
 }
 
 function ownersText(s: StorySummary): string | undefined {
@@ -1429,12 +1442,7 @@ function StoryItems({ list, label }: { list: StorySummary[]; label: string }) {
 function StoryRow({ s }: { s: StorySummary }) {
   const owners = ownersText(s)
   return (
-    <ListItem
-      icon={typeIcon(s.type)}
-      current={read(workspaceStory)?.storyId === s.id}
-      disabled={read(busy)}
-      onPress={() => openStory(s.id)}
-    >
+    <ListItem icon={typeIcon(s.type)} current={read(workspaceStory)?.storyId === s.id} disabled={read(busy)} onPress={() => openStory(s.id)}>
       <Stack gap="none">
         <Text size="sm" truncate>
           {s.name}
@@ -1492,13 +1500,7 @@ function StoryList() {
     <Stack gap="md">
       <Stack gap="sm">
         <Row justify="between" align="center">
-          <Select
-            label="View"
-            labelHidden
-            value={activeView().id}
-            options={savedViews().map((v) => ({ value: v.id, label: v.name }))}
-            onChange={showView}
-          />
+          <Select label="View" labelHidden value={activeView().id} options={savedViews().map((v) => ({ value: v.id, label: v.name }))} onChange={showView} />
           <Row gap="xs" align="center">
             <IconButton
               size="xs"
@@ -1579,9 +1581,15 @@ function StoryList() {
         ) : null}
       </Stack>
       <Stack gap="sm">
-        {!list && !rejected && (read(loadingList) || (!queryReady(appliedQuery()) && !read(connection)?.errorCode)) ? <Spinner label="Loading stories" /> : null}
+        {!list && !rejected && (read(loadingList) || (!queryReady(appliedQuery()) && !read(connection)?.errorCode)) ? (
+          <Spinner label="Loading stories" />
+        ) : null}
         {rejected && !list ? (
-          <EmptyState icon="warning" title="Shortcut couldn't run this search" description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'} />
+          <EmptyState
+            icon="warning"
+            title="Shortcut couldn't run this search"
+            description={edited ? 'Fix the search and press Enter, or discard it.' : 'Fix the search, press Enter, then update the view.'}
+          />
         ) : null}
         {list && list.length === 0 ? (
           <EmptyState icon="flag" title="No stories" description="Nothing matches this search.">
@@ -1604,7 +1612,9 @@ function StoryList() {
         {list && list.length > 0 ? (
           <Row gap="sm" align="center" justify="between">
             <Text muted size="xs">
-              {read(total) > list.length ? `Showing ${list.length} of ${read(total)} stories.${capped ? ' Narrow the search to see the rest.' : ''}` : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
+              {read(total) > list.length
+                ? `Showing ${list.length} of ${read(total)} stories.${capped ? ' Narrow the search to see the rest.' : ''}`
+                : `${list.length} ${list.length === 1 ? 'story' : 'stories'}.`}
             </Text>
             {read(nextPage) && !capped ? (
               <Button size="xs" variant="ghost" disabled={read(loadingMore) || read(loadingList)} onPress={loadMoreStories}>
@@ -1654,7 +1664,15 @@ function ViewManager() {
                 ) : (
                   <Row gap="xs" align="center">
                     {v.id === active && list.length > 1 ? (
-                      <IconButton size="xs" variant="ghost" icon="collapse" label={`Move ${v.name} up`} tooltip="Move up" disabled={i === 0} onPress={() => moveView(v.id, -1)} />
+                      <IconButton
+                        size="xs"
+                        variant="ghost"
+                        icon="collapse"
+                        label={`Move ${v.name} up`}
+                        tooltip="Move up"
+                        disabled={i === 0}
+                        onPress={() => moveView(v.id, -1)}
+                      />
                     ) : null}
                     {v.id === active && list.length > 1 ? (
                       <IconButton
@@ -1667,8 +1685,22 @@ function ViewManager() {
                         onPress={() => moveView(v.id, 1)}
                       />
                     ) : null}
-                    <IconButton size="xs" variant="ghost" icon="edit" label={`Rename ${v.name}`} tooltip="Rename" onPress={() => set(renaming, { id: v.id, name: v.name })} />
-                    <IconButton size="xs" variant="ghost" icon="copy" label={`Copy the search of ${v.name}`} tooltip="Copy search" onPress={() => copyViewSearch(v)} />
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      icon="edit"
+                      label={`Rename ${v.name}`}
+                      tooltip="Rename"
+                      onPress={() => set(renaming, { id: v.id, name: v.name })}
+                    />
+                    <IconButton
+                      size="xs"
+                      variant="ghost"
+                      icon="copy"
+                      label={`Copy the search of ${v.name}`}
+                      tooltip="Copy search"
+                      onPress={() => copyViewSearch(v)}
+                    />
                     <IconButton
                       size="xs"
                       variant="ghost"
@@ -1704,7 +1736,16 @@ function ViewForm(props: {
   return (
     <Stack gap="xs">
       <Row gap="sm" align="center">
-        <Input label={props.label} labelHidden placeholder={props.placeholder} maxLength={80} invalid={props.taken} value={props.name} onChange={props.onChange} onSubmit={props.onSave} />
+        <Input
+          label={props.label}
+          labelHidden
+          placeholder={props.placeholder}
+          maxLength={80}
+          invalid={props.taken}
+          value={props.name}
+          onChange={props.onChange}
+          onSubmit={props.onSave}
+        />
         <Button size="sm" variant="solid" disabled={!props.name.trim() || props.taken} onPress={props.onSave}>
           Save
         </Button>
@@ -1802,7 +1843,9 @@ function StartWorkspaceForm() {
             }}
           />
         ) : (
-          <Text muted size="sm">{read(projectsError) ?? 'No Orca projects found.'}</Text>
+          <Text muted size="sm">
+            {read(projectsError) ?? 'No Orca projects found.'}
+          </Text>
         )}
         <Select label="Agent" value={read(launchAgent)} options={AGENTS} onChange={(v) => set(launchAgent, v)} />
       </Stack>
@@ -1858,12 +1901,25 @@ function WorkspaceActions({ story, linked, creating }: { story: StoryDetail; lin
     <Stack gap="xs">
       <Row gap="xs" wrap>
         {canLink && ws ? (
-          <Button size="xs" variant="ghost" icon="link" tooltip={`Link ${ws.displayName} to this story`} disabled={read(busy)} onPress={() => linkCurrent(story.id)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="link"
+            tooltip={`Link ${ws.displayName} to this story`}
+            disabled={read(busy)}
+            onPress={() => linkCurrent(story.id)}
+          >
             Link this workspace
           </Button>
         ) : null}
         {canStartAnother ? (
-          <Button size="xs" variant="ghost" icon={read(startAnother) ? 'collapse' : 'add'} disabled={read(busy)} onPress={() => update(startAnother, (v) => !v)}>
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={read(startAnother) ? 'collapse' : 'add'}
+            disabled={read(busy)}
+            onPress={() => update(startAnother, (v) => !v)}
+          >
             {read(startAnother) ? 'Cancel new workspace' : 'Start another'}
           </Button>
         ) : null}
@@ -1905,12 +1961,9 @@ function openUrl(url: string | null | undefined): void {
     void request('shortcut.openInOrca', { url }).catch(showError)
     return
   }
-  void shell.openExternal(url).then(
-    (result) => {
-      if (!result.opened && result.reason !== 'cancelled') set(error, "Orca couldn't open the link in your browser.")
-    },
-    showError
-  )
+  void shell.openExternal(url).then((result) => {
+    if (!result.opened && result.reason !== 'cancelled') set(error, "Orca couldn't open the link in your browser.")
+  }, showError)
 }
 
 const storyTab = atom('shortcut.storyTab', 'description', { persist: 'plugin' })
@@ -1921,10 +1974,7 @@ function toggleTask(taskId: number, complete: boolean): Promise<void> {
 
 function copyStoryLink(story: StoryDetail): void {
   at('top')
-  void request('shortcut.copy', { text: story.url }).then(
-    () => say('Story link copied.'),
-    showError
-  )
+  void request('shortcut.copy', { text: story.url }).then(() => say('Story link copied.'), showError)
 }
 
 function StoryHeader({ story }: { story: StoryDetail }) {
@@ -1937,17 +1987,16 @@ function StoryHeader({ story }: { story: StoryDetail }) {
     <Stack gap="xs">
       <Row gap="sm" align="center" justify="between">
         <Row gap="xs" align="center">
-          <Button size="sm" variant="ghost" icon={typeIcon(story.type)} tooltip={`Open ${typeName.toLowerCase()} in Shortcut`} onPress={() => openUrl(story.url)}>
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={typeIcon(story.type)}
+            tooltip={`Open ${typeName.toLowerCase()} in Shortcut`}
+            onPress={() => openUrl(story.url)}
+          >
             {eyebrow}
           </Button>
-          <IconButton
-            size="xs"
-            variant="ghost"
-            icon="copy"
-            label="Copy story link"
-            tooltip="Copy story link"
-            onPress={() => copyStoryLink(story)}
-          />
+          <IconButton size="xs" variant="ghost" icon="copy" label="Copy story link" tooltip="Copy story link" onPress={() => copyStoryLink(story)} />
         </Row>
         <Text muted size="xs" truncate>
           updated <RelativeTime at={Date.parse(story.updatedAt)} />
@@ -1994,7 +2043,13 @@ function StatePicker({ story }: { story: StoryDetail }) {
               if (!current) void setState(s.id)
             }}
           >
-            {tone === 'neutral' ? <Text size="sm">{s.name}</Text> : <Text size="sm" tone={tone}>{s.name}</Text>}
+            {tone === 'neutral' ? (
+              <Text size="sm">{s.name}</Text>
+            ) : (
+              <Text size="sm" tone={tone}>
+                {s.name}
+              </Text>
+            )}
           </ListItem>
         )
       })}
@@ -2189,17 +2244,7 @@ function DescriptionEditor({ draft }: { draft: { storyId: number; base: string; 
 function DescriptionEditButton({ story }: { story: StoryDetail }) {
   if (read(descriptionDraft)?.storyId === story.id || storyText(story).descriptionBytes > TEXT_EDITABLE) return null
   const label = story.description.trim() ? 'Edit description' : 'Add a description'
-  return (
-    <IconButton
-      size="xs"
-      variant="ghost"
-      icon="edit"
-      label={label}
-      tooltip={label}
-      disabled={read(busy)}
-      onPress={() => startDescriptionEdit(story)}
-    />
-  )
+  return <IconButton size="xs" variant="ghost" icon="edit" label={label} tooltip={label} disabled={read(busy)} onPress={() => startDescriptionEdit(story)} />
 }
 
 function StoryDescription({ story }: { story: StoryDetail }) {
@@ -2208,7 +2253,13 @@ function StoryDescription({ story }: { story: StoryDetail }) {
   const shown = storyText(story).description
   return (
     <Stack gap="sm">
-      {story.description.trim() ? <Markdown content={shown.text} /> : <Text muted size="sm">No description.</Text>}
+      {story.description.trim() ? (
+        <Markdown content={shown.text} />
+      ) : (
+        <Text muted size="sm">
+          No description.
+        </Text>
+      )}
       {shown.clipped ? (
         <Text muted size="xs">
           This description is long; open the story in Shortcut to read all of it.
@@ -2297,7 +2348,11 @@ function StoryComments({ story }: { story: StoryDetail }) {
   const older = story.comments.length - shown.length
   return (
     <Stack gap="md">
-      {story.comments.length === 0 ? <Text muted size="sm">No comments yet.</Text> : null}
+      {story.comments.length === 0 ? (
+        <Text muted size="sm">
+          No comments yet.
+        </Text>
+      ) : null}
       {older > 0 ? (
         <Text muted size="xs">
           {`${older} older ${older === 1 ? 'comment is' : 'comments are'} in Shortcut.`}
@@ -2526,11 +2581,7 @@ function StoryView({ story }: { story: StoryDetail }) {
       </Row>
       <StoryHeader story={story} />
       <Messages area="top" />
-      {read(previewing) === story.id ? (
-        <Skeleton shape="text" lines={6} label={`Loading sc-${story.id}`} />
-      ) : (
-        <StoryBody story={story} />
-      )}
+      {read(previewing) === story.id ? <Skeleton shape="text" lines={6} label={`Loading sc-${story.id}`} /> : <StoryBody story={story} />}
     </Stack>
   )
 }
@@ -2549,18 +2600,12 @@ function StoryBody({ story }: { story: StoryDetail }) {
         <Box grow minWidth={0}>
           <Tabs label="Story content" value={read(storyTab)} onChange={(v) => set(storyTab, v)}>
             <Tab value="description" label="Description" icon="file-text" />
-            <Tab
-              value="comments"
-              label={story.comments.length ? `Comments (${story.comments.length})` : 'Comments'}
-              icon="edit"
-            />
+            <Tab value="comments" label={story.comments.length ? `Comments (${story.comments.length})` : 'Comments'} icon="edit" />
           </Tabs>
         </Box>
         {read(storyTab) === 'description' ? <DescriptionEditButton story={story} /> : null}
       </Row>
-      <Box paddingY="xs">
-        {read(storyTab) === 'comments' ? <StoryComments story={story} /> : <StoryDescription story={story} />}
-      </Box>
+      <Box paddingY="xs">{read(storyTab) === 'comments' ? <StoryComments story={story} /> : <StoryDescription story={story} />}</Box>
       <Messages area="content" />
       <Separator />
       <Collapsible
@@ -2593,7 +2638,9 @@ export default function Panel() {
       <StoryList />
       <Separator />
       <Row justify="between" align="center">
-        <Text muted size="xs">{status.user ? `Connected as ${status.user.name}` : 'Connected'}</Text>
+        <Text muted size="xs">
+          {status.user ? `Connected as ${status.user.name}` : 'Connected'}
+        </Text>
         <Button size="xs" variant="ghost" tooltip="Forget the API token" onPress={disconnect}>
           Disconnect
         </Button>

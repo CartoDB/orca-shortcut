@@ -11,15 +11,15 @@ test('sends the token and maps the current member', async () => {
 
 test('rejects a bad token as unauthorized', async () => {
   const { fetchImpl } = fakeShortcut()
-  await assert.rejects(new ShortcutClient('bad', fetchImpl).currentMember(), (e: { code?: string }) => e.code === 'unauthorized')
+  await assert.rejects(new ShortcutClient('bad', fetchImpl).currentMember(), (e: any) => e.code === 'unauthorized')
 })
 
 test('maps 403 to forbidden, not to a bad token', async () => {
   const fetchImpl = (async () => new Response('Forbidden', { status: 403 })) as typeof fetch
-  await assert.rejects(new ShortcutClient('t', fetchImpl).updateStory(1, { workflow_state_id: 2 }), (e: { code?: string }) => e.code === 'forbidden')
+  await assert.rejects(new ShortcutClient('t', fetchImpl).updateStory(1, { workflow_state_id: 2 }), (e: any) => e.code === 'forbidden')
 })
 
-test('a rejected search reports Shortcut\'s message even when the body is long', async () => {
+test("a rejected search reports Shortcut's message even when the body is long", async () => {
   const body = JSON.stringify({ message: 'Unknown operator: onwer', errors: 'x'.repeat(1000) })
   const { fetchImpl: base } = fakeShortcut()
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) =>
@@ -37,7 +37,10 @@ test('sorts comments oldest first', async () => {
   ]
   const { fetchImpl } = fakeShortcut({ story: { ...RAW_STORY, comments } })
   const story = await new ShortcutClient('good-token', fetchImpl).getStory(123)
-  assert.deepEqual(story.comments.map((c) => c.text), ['first', 'second'])
+  assert.deepEqual(
+    story.comments.map((c) => c.text),
+    ['first', 'second']
+  )
 })
 
 test('searches with slim detail and resolves state and owner names', async () => {
@@ -129,7 +132,16 @@ test('maps tasks, pull requests, branches, estimate, deadline and requester', as
       { id: 1, description: 'First', complete: true, position: 1 }
     ],
     pull_requests: [
-      { id: 10, number: 42, title: 'Fix refresh', url: 'https://github.com/a/b/pull/42', merged: false, closed: false, draft: true, target_branch_name: 'main' },
+      {
+        id: 10,
+        number: 42,
+        title: 'Fix refresh',
+        url: 'https://github.com/a/b/pull/42',
+        merged: false,
+        closed: false,
+        draft: true,
+        target_branch_name: 'main'
+      },
       { id: 11, number: 43, title: 'Follow-up', url: 'https://github.com/a/b/pull/43', merged: true, closed: true, draft: false }
     ],
     branches: [
@@ -144,13 +156,28 @@ test('maps tasks, pull requests, branches, estimate, deadline and requester', as
   assert.equal(detail.deadline, '2026-11-20T00:00:00Z')
   assert.equal(detail.blocked, true)
   assert.equal(detail.requester, 'Ada Lovelace')
-  assert.deepEqual(detail.tasks.map((t) => [t.description, t.complete]), [['First', true], ['Second', false]])
-  assert.deepEqual(detail.pullRequests.map((p) => [p.number, p.status, p.target]), [[42, 'draft', 'main'], [43, 'merged', '']])
+  assert.deepEqual(
+    detail.tasks.map((t) => [t.description, t.complete]),
+    [
+      ['First', true],
+      ['Second', false]
+    ]
+  )
+  assert.deepEqual(
+    detail.pullRequests.map((p) => [p.number, p.status, p.target]),
+    [
+      [42, 'draft', 'main'],
+      [43, 'merged', '']
+    ]
+  )
   assert.deepEqual(detail.branches, [{ name: 'ada/sc-123-spike', url: 'https://github.com/a/b/tree/y' }])
 })
 
 test('ticks a task with the documented payload', async () => {
   const { fetchImpl, calls } = fakeShortcut()
   await new ShortcutClient('good-token', fetchImpl).setTaskComplete(123, 7, true).catch(() => undefined)
-  assert.deepEqual(calls.map((c) => [c.method, c.path, c.body]), [['PUT', '/stories/123/tasks/7', { complete: true }]])
+  assert.deepEqual(
+    calls.map((c) => [c.method, c.path, c.body]),
+    [['PUT', '/stories/123/tasks/7', { complete: true }]]
+  )
 })

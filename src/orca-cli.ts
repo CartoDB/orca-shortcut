@@ -39,7 +39,9 @@ async function runOnce(cli: string, args: string[], timeoutMs: number): Promise<
   const { stdout, failure } = await new Promise<{ stdout: string; failure: ExecFailure | null }>((resolve) => {
     execFile(cli, [...args, '--json'], { timeout: timeoutMs, maxBuffer: 16 * 1024 * 1024 }, (err, out, stderr) => {
       if (err && !err.killed && !isMissing(err)) {
-        const tail = String(stderr ?? '').trim().slice(-300)
+        const tail = String(stderr ?? '')
+          .trim()
+          .slice(-300)
         err.message = `${command} exited with code ${err.code ?? '?'}${tail ? `: ${tail}` : ''}`
       }
       resolve({ stdout: String(out ?? ''), failure: err })
@@ -125,7 +127,11 @@ export function repoFromUrl(url: string | null | undefined): string | null {
 }
 
 export function normalizePullRequestUrl(url: string): string {
-  return url.trim().toLowerCase().replace(/\/+$/, '').replace(/^http:/, 'https:')
+  return url
+    .trim()
+    .toLowerCase()
+    .replace(/\/+$/, '')
+    .replace(/^http:/, 'https:')
 }
 
 function repoFromProject(projectId: string | null | undefined): string | null {
@@ -180,12 +186,7 @@ export async function listWorktreePullRequests(run: OrcaRunner): Promise<Worktre
       }
       if (repo && linkedPR !== null) add(pullUrl(repo, linkedPR), linkedPR, '')
       const pullRequests = [...byUrl.values()]
-      const current =
-        linkedPR !== null
-          ? (pullRequests.find((pr) => pr.number === linkedPR) ?? null)
-          : pullRequests.length === 1
-            ? pullRequests[0]
-            : null
+      const current = linkedPR !== null ? (pullRequests.find((pr) => pr.number === linkedPR) ?? null) : pullRequests.length === 1 ? pullRequests[0] : null
       return {
         path: w.path as string,
         branch: shortBranch(w.branch),
@@ -214,9 +215,7 @@ const PANEL_ID = 'shortcut'
 
 export async function openOwnPanel(run: OrcaRunner): Promise<void> {
   const listed = await run(['plugin', 'list'])
-  const plugins = ((listed?.plugins ?? []) as { pluginKey?: string; status?: string; isDev?: boolean }[]).filter((p) =>
-    p.pluginKey?.endsWith(`.${PLUGIN_ID}`)
-  )
+  const plugins = ((listed?.plugins ?? []) as { pluginKey?: string; status?: string; isDev?: boolean }[]).filter((p) => p.pluginKey?.endsWith(`.${PLUGIN_ID}`))
   const running = plugins.filter((p) => p.status === 'running')
   const own = running.length > 1 ? (running.find((p) => p.isDev) ?? running[0]) : (running[0] ?? plugins[0])
   if (!own?.pluginKey) throw new ShortcutError('orca_cli', 'This plugin is not in orca plugin list')

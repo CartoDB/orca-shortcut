@@ -80,11 +80,21 @@ export interface Call {
   body: unknown
 }
 
-export function fakeShortcut(options: { rejectSearch?: string; paged?: boolean; token?: string; story?: typeof RAW_STORY; found?: (typeof RAW_STORY)[]; loseCommentAnswer?: true | number; failComment?: number; loseDeleteAnswer?: boolean } = {}) {
+export function fakeShortcut(
+  options: {
+    rejectSearch?: string
+    paged?: boolean
+    token?: string
+    story?: typeof RAW_STORY
+    found?: (typeof RAW_STORY)[]
+    loseCommentAnswer?: true | number
+    failComment?: number
+    loseDeleteAnswer?: boolean
+  } = {}
+) {
   const calls: Call[] = []
   let story = { ...(options.story ?? RAW_STORY) }
-  const json = (value: unknown, status = 200) =>
-    new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
+  const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'Content-Type': 'application/json' } })
   const fetchImpl = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(String(input))
     const path = url.pathname.replace('/api/v3', '') + url.search

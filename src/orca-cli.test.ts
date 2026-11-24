@@ -19,7 +19,7 @@ test('returns result and falls back past a missing executable', async () => {
 
 test('reports an ok:false reply with its code even on a non-zero exit', async () => {
   const cli = await script(`echo '{"ok":false,"error":{"code":"invalid_argument","message":"bad project"}}'; exit 1`)
-  await assert.rejects(orcaRunner([cli])(['worktree', 'create']), (e: { code?: string; message?: string }) => {
+  await assert.rejects(orcaRunner([cli])(['worktree', 'create']), (e: any) => {
     return e.code === 'orca_cli' && e.message === 'bad project (invalid_argument)'
   })
 })
@@ -28,21 +28,21 @@ const STATUS_OK = `if [ "$1" = status ]; then echo '{"ok":true,"result":{}}'; ex
 
 test('a run killed after partial output is a timeout', async () => {
   const cli = await script(`${STATUS_OK}\nprintf '{"ok":tr'; sleep 5`)
-  await assert.rejects(orcaRunner([cli])(['worktree', 'create'], 300), (e: { code?: string }) => e.code === 'timeout')
+  await assert.rejects(orcaRunner([cli])(['worktree', 'create'], 300), (e: any) => e.code === 'timeout')
 })
 
 test('unreadable output is an orca_cli error', async () => {
   const cli = await script(`echo 'not json'`)
-  await assert.rejects(orcaRunner([cli])(['project', 'list']), (e: { code?: string }) => e.code === 'orca_cli')
+  await assert.rejects(orcaRunner([cli])(['project', 'list']), (e: any) => e.code === 'orca_cli')
 })
 
 test('a missing orca command has its own error', async () => {
-  await assert.rejects(orcaRunner(['/nonexistent/orca'])(['project', 'list']), (e: { code?: string }) => e.code === 'orca_cli_missing')
+  await assert.rejects(orcaRunner(['/nonexistent/orca'])(['project', 'list']), (e: any) => e.code === 'orca_cli_missing')
 })
 
 test('a failed run reports stderr, never the prompt argument', async () => {
   const cli = await script(`echo 'boom on stderr' >&2; exit 3`)
-  await assert.rejects(orcaRunner([cli])(['worktree', 'create', '--prompt', 'SECRET STORY TEXT']), (e: { code?: string; message?: string }) => {
+  await assert.rejects(orcaRunner([cli])(['worktree', 'create', '--prompt', 'SECRET STORY TEXT']), (e: any) => {
     return e.code === 'orca_cli' && !e.message!.includes('SECRET') && e.message!.includes('boom on stderr') && e.message!.includes('code 3')
   })
 })
@@ -66,7 +66,7 @@ test('never re-runs a command through another candidate after unreadable output'
   const log = join(await mkdtemp(join(tmpdir(), 'orca-shortcut-log-')), 'calls')
   const crashing = await script(`${STATUS_OK}\necho "$1" >> '${log}'; echo 'Segmentation fault'`)
   const other = await script(`echo "other $1" >> '${log}'; echo '{"ok":true,"result":{}}'`)
-  await assert.rejects(orcaRunner([crashing, other])(['worktree', 'create']), (e: { code?: string }) => e.code === 'orca_cli')
+  await assert.rejects(orcaRunner([crashing, other])(['worktree', 'create']), (e: any) => e.code === 'orca_cli')
   assert.deepEqual((await readFile(log, 'utf8')).trim().split('\n'), ['worktree'])
 })
 
@@ -82,20 +82,44 @@ test('a candidate that hangs is skipped for the next one', async () => {
   const hanging = await script('exec sleep 5')
   const orca = await script(`echo '{"ok":true,"result":{"from":"orca"}}'`)
   assert.deepEqual(await orcaRunner([hanging, orca], 300)(['project', 'list']), { from: 'orca' })
-  await assert.rejects(orcaRunner([hanging], 300)(['project', 'list']), (e: { code?: string }) => e.code === 'timeout')
+  await assert.rejects(orcaRunner([hanging], 300)(['project', 'list']), (e: any) => e.code === 'timeout')
 })
 
 test("only a workspace's own pull requests count, not ones seen in its terminals or attached as tasks", async () => {
-  const pr = (number: number, extra: Record<string, unknown> = {}) => ({ provider: 'github', type: 'pr', number, title: `PR ${number} [sc-${number}]`, ...extra })
+  const pr = (number: number, extra: Record<string, unknown> = {}) => ({
+    provider: 'github',
+    type: 'pr',
+    number,
+    title: `PR ${number} [sc-${number}]`,
+    ...extra
+  })
   const rows = await listWorktreePullRequests(async () => ({
     worktrees: [
-      { path: '/a', branch: 'refs/heads/a', projectId: 'github:acme/api', linkedPR: 2, linkedItems: [pr(1, { taskSourceContext: { kind: 'task-source' } }), pr(2, { origins: [{ kind: 'observed' }] })] },
-      { path: '/b', branch: 'refs/heads/b', projectId: 'github:acme/api', linkedPR: null, linkedItems: [pr(3, { origins: [{ kind: 'observed' }] }), pr(4, { taskSourceContext: {} })] },
+      {
+        path: '/a',
+        branch: 'refs/heads/a',
+        projectId: 'github:acme/api',
+        linkedPR: 2,
+        linkedItems: [pr(1, { taskSourceContext: { kind: 'task-source' } }), pr(2, { origins: [{ kind: 'observed' }] })]
+      },
+      {
+        path: '/b',
+        branch: 'refs/heads/b',
+        projectId: 'github:acme/api',
+        linkedPR: null,
+        linkedItems: [pr(3, { origins: [{ kind: 'observed' }] }), pr(4, { taskSourceContext: {} })]
+      },
       { path: '/c', branch: 'refs/heads/c', projectId: 'github:acme/api', linkedPR: null, linkedItems: [pr(5)] }
     ]
   }))
-  assert.deepEqual(rows.map((r) => r.pullRequests.map((p) => p.number)), [[2], [], [5]])
-  assert.deepEqual(rows.map((r) => r.currentPullRequest?.number ?? null), [2, null, 5])
+  assert.deepEqual(
+    rows.map((r) => r.pullRequests.map((p) => p.number)),
+    [[2], [], [5]]
+  )
+  assert.deepEqual(
+    rows.map((r) => r.currentPullRequest?.number ?? null),
+    [2, null, 5]
+  )
 })
 
 test("a linked pull request number from another repository is not the workspace's", async () => {
@@ -106,7 +130,9 @@ test("a linked pull request number from another repository is not the workspace'
         branch: 'refs/heads/a',
         projectId: 'github:acme/api',
         linkedPR: 7,
-        linkedItems: [{ provider: 'github', type: 'pr', number: 7, url: 'https://github.com/other/web/pull/7', title: 'Other [sc-9]', origins: [{ kind: 'observed' }] }]
+        linkedItems: [
+          { provider: 'github', type: 'pr', number: 7, url: 'https://github.com/other/web/pull/7', title: 'Other [sc-9]', origins: [{ kind: 'observed' }] }
+        ]
       }
     ]
   }))
