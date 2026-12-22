@@ -13,8 +13,8 @@
     "format:check": "prettier --check ."
   },
   "devDependencies": {
-    "@types/node": "22.20.7",
-    "prettier": "3.10.2",
+    "@types/node": "22.20.8",
+    "prettier": "3.10.3",
     "typescript": "7.0.2"
   }
 }
