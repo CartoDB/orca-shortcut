@@ -15,6 +15,6 @@
   "devDependencies": {
     "@types/node": "22.20.8",
     "prettier": "3.10.3",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   }
 }
